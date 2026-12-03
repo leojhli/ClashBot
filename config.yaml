@@ -8,6 +8,13 @@ upgrades_csv: data/upgrades.csv
 yolo_weights: null          # e.g. models/buildings.pt once trained
 debug_dir: debug
 
+# Base layout (recorded with: python -m clashbot --calibrate)
+layout_path: data/layout.yaml
+layout_anchor: anchor_townhall   # templates/anchor_townhall.png
+progress_path: data/progress.json
+builders: 2                      # total builders; fallback if the builder counter can't be read
+neutral_point: [50, 400]         # empty ground to tap to close a building's menu
+
 # Seconds to let the UI settle after a tap before reading the screen again.
 ui_wait_seconds: 1.5
 search_load_seconds: 4

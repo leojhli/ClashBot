@@ -9,8 +9,10 @@ from pathlib import Path
 import cv2
 
 from .adb import ADB
+from .layout import BaseLayout
 from .ocr import DigitReader
-from .planner import load_upgrades, plan
+from .planner import Upgrade, load_upgrades, plan
+from .progress import Progress
 from .vision import BuildingDetector, TemplateLibrary
 
 log = logging.getLogger("clashbot")
@@ -34,6 +36,10 @@ class Bot:
         self.digits = DigitReader(cfg.get("digits_dir", "templates/digits"))
         self.detector = BuildingDetector(cfg.get("yolo_weights"))
         self.upgrades = load_upgrades(cfg.get("upgrades_csv", "data/upgrades.csv"))
+        self.layout = BaseLayout.load(cfg.get("layout_path", "data/layout.yaml"))
+        self.progress = Progress(cfg.get("progress_path", "data/progress.json"))
+        self.total_builders = cfg.get("builders", 2)
+        self.neutral_point = tuple(cfg.get("neutral_point", [50, 400]))
         self.regions = cfg.get("regions", {})
         self.ui_wait = cfg.get("ui_wait_seconds", 1.5)
         self.debug_dir = Path(cfg.get("debug_dir", "debug"))
@@ -58,6 +64,45 @@ class Bot:
     def read(self, screen, key: str) -> int | None:
         region = self.regions.get(key)
         return self.digits.read(screen, region) if region else None
+
+    def deselect(self) -> None:
+        """Tap an empty patch of ground to close a building's menu."""
+        self.adb.tap(*self.neutral_point)
+        self.wait()
+
+    def close_popups(self) -> None:
+        for name in ("close_x", "okay_button"):
+            self.tap_template(name)
+        self.deselect()
+
+    def free_builders(self, screen) -> int:
+        """Free builders from the "2/5" counter, or from progress.json if OCR fails."""
+        region = self.regions.get("free_builders")
+        frac = self.digits.read_fraction(screen, region) if region else None
+        if frac is not None:
+            return frac[0]
+        return max(0, self.total_builders - self.progress.busy_count(time.time()))
+
+    def upgrade_one(self, u: Upgrade, pos: tuple[int, int]) -> bool:
+        """Tap a building, then Upgrade, then confirm. True if the upgrade started."""
+        self.adb.tap(*pos)
+        self.wait()
+        if not self.tap_template("upgrade_button"):
+            log.warning("no upgrade button for %s (wrong position or maxed?)", u.building)
+            self.dump(f"no_upgrade_{u.building}")
+            self.deselect()
+            return False
+        if not self.tap_template("upgrade_confirm"):
+            log.warning("no confirm button for %s", u.building)
+            self.close_popups()
+            return False
+        s = self.screen()
+        if self.ui.find(s, "upgrade_confirm") or self.ui.find(s, "not_enough"):
+            log.warning("upgrade of %s did not go through", u.building)
+            self.close_popups()
+            return False
+        self.deselect()
+        return True
 
     def dump(self, tag: str) -> None:
         self.debug_dir.mkdir(exist_ok=True)
@@ -84,11 +129,28 @@ class Bot:
             "elixir": self.read(s, "home_elixir") or 0,
             "dark": self.read(s, "home_dark") or 0,
         }
-        free = self.read(s, "free_builders") or 0
-        todo = plan(self.upgrades, resources, free)
-        log.info("resources=%s free_builders=%s plan=%s", resources, free, todo)
-        # TODO: locate each building (YOLO detector or a saved base layout),
-        # tap it, tap the upgrade button, confirm. Left as the next milestone.
+        free = self.free_builders(s)
+        if free == 0:
+            return State.TRAIN
+        if self.layout is None:
+            log.warning("no base layout; run `python -m clashbot --calibrate` first")
+            return State.TRAIN
+        anchor = self.ui.find(s, self.layout.anchor)
+        if anchor is None:
+            log.warning("anchor %r not found on screen", self.layout.anchor)
+            self.dump("no_anchor")
+            return State.TRAIN
+
+        positions = self.layout.locate(anchor.x, anchor.y)
+        now = time.time()
+        candidates = [u for u in self.progress.candidates(self.upgrades, now) if u.building in positions]
+        todo = plan(candidates, resources, free)
+        log.info("resources=%s free_builders=%s plan=%s", resources, free, [u.building for u in todo])
+        for u in todo:
+            if self.upgrade_one(u, positions[u.building]):
+                log.info("started %s -> level %s", u.building, u.to_level)
+                self.progress.start(u, time.time())
+                self.progress.save()
         return State.TRAIN
 
     def on_train(self) -> State:

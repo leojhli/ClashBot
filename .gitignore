@@ -6,3 +6,5 @@ venv/
 debug/
 models/
 *.pt
+data/progress.json
+shot.png
