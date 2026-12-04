@@ -203,7 +203,7 @@ class Bot:
             "elixir": self.reader.read_int(img, ui.ELIXIR) or 0,
             "dark": self.reader.read_int(img, ui.DARK) or 0,
         }
-        fill = {k: bar_fill(img, k, y, ui.BAR_X) for k, y in ui.BAR_ROWS.items()}
+        fill = {k: bar_fill(img, k, y, ui.BAR_X[k]) for k, y in ui.BAR_ROWS.items()}
         frac = self.reader.read_fraction(img, ui.BUILDERS)
         return HomeStatus(resources, fill, frac[0] if frac else None, frac[1] if frac else None)
 
@@ -391,7 +391,7 @@ class Bot:
     def redeploy_leftovers(self, troops: list[Card]) -> None:
         """Taps that land in the enemy's red zone deploy nothing (the red zone grows with
         their layout). Re-read each troop card and drop what's left further out."""
-        for offset in (45, 85):
+        for offset in (60, 100):
             img = self.screen()
             y0 = ui.CARD_LABEL_Y[0]
             left = [(c, parse_count(self.reader.read(img, (c.cx - 5, y0, 60, 30))) or 0) for c in troops]

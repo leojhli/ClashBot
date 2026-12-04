@@ -43,8 +43,9 @@ def test_home_numbers(reader):
 
 def test_storage_fill():
     h = img("home")
-    assert 0.6 < bar_fill(h, "gold", ui.BAR_ROWS["gold"], ui.BAR_X) < 0.8
-    assert bar_fill(h, "elixir", ui.BAR_ROWS["elixir"], ui.BAR_X) > 0.95
+    assert 0.6 < bar_fill(h, "gold", ui.BAR_ROWS["gold"], ui.BAR_X["gold"]) < 0.8
+    assert bar_fill(h, "elixir", ui.BAR_ROWS["elixir"], ui.BAR_X["elixir"]) > 0.95
+    assert bar_fill(h, "dark", ui.BAR_ROWS["dark"], ui.BAR_X["dark"]) > 0.95
 
 
 def test_army_loot_and_star_bonus(reader):
@@ -70,6 +71,13 @@ def test_troop_bar_cards(reader):
     cards = classify_cards([Card(x, parse_count(reader.read(b, (x - 5, ui.CARD_LABEL_Y[0], 60, 30)))) for x in xs])
     assert [c.kind for c in cards] == ["troop"] * 3 + ["single"] * 5 + ["spell"] * 3
     assert [c.count for c in cards[:3]] == [30, 13, 1]
+
+
+def test_empty_card_slots_are_not_cards():
+    # Two dashed empty slots sit right of the Freeze card (x ~1295 and ~1415).
+    xs = find_cards(img("battle_empty_slots"))
+    assert max(xs) < 1240
+    assert {555, 676, 797, 1053, 1174} <= set(xs)
 
 
 def test_deploy_points_are_on_screen_and_outside_base():

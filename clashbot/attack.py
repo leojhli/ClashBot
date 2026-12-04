@@ -27,18 +27,20 @@ def find_cards(img: np.ndarray) -> list[int]:
     """Centre x of every card in the troop bar (cards are separated by dark gaps)."""
     y0, y1 = ui.TROOP_BAND_Y
     v = cv2.cvtColor(img[y0:y1], cv2.COLOR_BGR2HSV)[:, :, 2]
-    gap = (v < 70).mean(0) > 0.8
-    centers, start = [], None
+    dark = v < 70
+    gap = dark.mean(0) > 0.8
+    spans, start = [], None
     for x in range(v.shape[1]):
         if not gap[x] and start is None:
             start = x
         if gap[x] and start is not None:
-            if x - start >= 80:
-                centers.append((start + x) // 2)
+            spans.append((start, x))
             start = None
-    if start is not None and v.shape[1] - start >= 80:
-        centers.append((start + v.shape[1]) // 2)
-    return centers
+    if start is not None:
+        spans.append((start, v.shape[1]))
+    # Real cards are ~110px wide and mostly bright. Empty slots (dashed outlines
+    # over the dark bar, e.g. an empty clan castle) are wide but mostly dark.
+    return [(a + b) // 2 for a, b in spans if 80 <= b - a <= 140 and dark[:, a:b].mean() < 0.5]
 
 
 def parse_count(label: str) -> int | None:
@@ -68,7 +70,7 @@ def _edge(offset: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return a + outward * offset, b + outward * offset, outward
 
 
-def edge_points(n: int, start: float = 0.12, end: float = 0.88, offset: float = 12) -> list[tuple[int, int]]:
+def edge_points(n: int, start: float = 0.12, end: float = 0.88, offset: float = 30) -> list[tuple[int, int]]:
     """n deploy points spread along the top-left edge, just outside the boundary."""
     a, b, _ = _edge(offset)
     if n <= 0:

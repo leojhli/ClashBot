@@ -51,7 +51,8 @@ DIALOG_AREA = (380, 330, 840, 250)      # the whole dialog, to find "RELOAD GAME
 
 # ---- storage bars (fill read from colour) ------------------------------------
 BAR_ROWS = {"gold": 46, "elixir": 108, "dark": 170}
-BAR_X = (1250, 1540)
+# The dark elixir bar is shorter than the other two.
+BAR_X = {"gold": (1250, 1540), "elixir": (1250, 1540), "dark": (1340, 1540)}
 
 # ---- troop bar during scouting / battle ----------------------------------------
 TROOP_BAND_Y = (760, 870)   # rows used to find the cards
