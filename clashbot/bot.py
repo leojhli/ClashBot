@@ -6,8 +6,11 @@ One cycle:
   3. if a builder is free (or we don't know when one frees up), open the
      Build menu, read every option, and start the best affordable upgrade(s)
   4. open Battle -> Find a Match to check the army and the star bonus timer
-  5. attack if the army is ready and some storage has room for loot
-  6. sleep until the next builder frees up or the next army check is due
+  4. if the lab is free, start the best research (Build menu -> lab tab)
+  5. every few hours, spend ore on equipped hero equipment (Blacksmith tab)
+  6. open Battle -> Find a Match to check the army and the star bonus timer
+  7. attack if the army is ready and some storage has room for loot
+  8. sleep until the next builder or lab frees up or the next army check is due
 """
 from __future__ import annotations
 
@@ -26,12 +29,15 @@ from .ocr import TextReader, bar_fill, parse_duration
 from .screens import Screen, identify
 from .strategy import (
     Busy,
+    choose_equipment,
+    choose_research,
     choose_upgrade,
     classify,
     classify_resource_icon,
     loot_threshold,
     loot_value,
     parse_build_menu,
+    parse_equipment,
     priority,
     should_attack,
 )
@@ -208,11 +214,23 @@ class Bot:
         return HomeStatus(resources, fill, frac[0] if frac else None, frac[1] if frac else None)
 
     # ---- upgrades -----------------------------------------------------------------------
-    def read_build_menu(self):
+    def open_build_tab(self, tab: str = "builders"):
+        """Open the Build menu on one of its tabs; returns the screenshot or None."""
         self.tap(ui.BUILD_BUTTON, wait=2)
+        if tab != "builders":
+            if self.where() is not Screen.BUILD_MENU:
+                log.warning("build menu did not open")
+                return None
+            self.tap(ui.BUILD_TABS[tab], wait=2)
         img = self.screen()
         if self.where(img) is not Screen.BUILD_MENU:
-            log.warning("build menu did not open")
+            log.warning("build menu (%s tab) did not open", tab)
+            return None
+        return img
+
+    def read_build_menu(self, tab: str = "builders"):
+        img = self.open_build_tab(tab)
+        if img is None:
             return None, [], []
         busy, options = parse_build_menu(self.reader.lines(img, ui.BUILD_PANEL))
         for o in options:
@@ -286,6 +304,92 @@ class Bot:
             self.go_home()
             return False
         log.info("started upgrade: %s", title)
+        return True
+
+    # ---- laboratory ---------------------------------------------------------------------
+    def lab_pass(self, status: HomeStatus) -> None:
+        """Start the best affordable research if the lab is idle."""
+        due = self.state.get("lab_free_at")
+        if due and due > time.time():
+            return
+        img, busy, options = self.read_build_menu("lab")
+        if img is None:
+            self.go_home()
+            return
+        if busy:
+            b = busy[0]
+            log.info("lab busy: %s (%s)", b.name, _fmt(b.seconds_left))
+            if b.seconds_left:
+                self.state["lab_free_at"] = time.time() + b.seconds_left
+            self.go_home()
+            return
+        self.state.pop("lab_free_at", None)
+        focus = self.cfg.get("lab_focus", [])
+        for o in options:
+            log.info("  research %-24s cost %s %s  time %s", o.name, f"{o.cost:,}" if o.cost else "?",
+                     o.resource or "?", _fmt(o.seconds))
+        choice = choose_research(options, status.resources, status.fill, focus)
+        if choice is None:
+            log.info("lab idle, but no research is affordable")
+        else:
+            log.info("chose research %s for %s %s", choice.name, f"{choice.cost:,}", choice.resource)
+            if self.start_upgrade(choice, dict(status.resources)) and choice.seconds:
+                self.state["lab_free_at"] = time.time() + choice.seconds
+        self.go_home()
+
+    # ---- hero equipment -------------------------------------------------------------------
+    def read_ore(self, img) -> dict[str, int]:
+        return {k: self.reader.read_int(img, box) or 0 for k, box in ui.ORE.items()}
+
+    def equipment_pass(self, max_upgrades: int = 6) -> None:
+        """Spend ore on equipped hero equipment. Upgrades are instant."""
+        every = self.cfg.get("equipment_check_hours", 6) * 3600
+        if time.time() - self.state.get("equipment_checked_at", 0) < every:
+            return
+        focus = self.cfg.get("equipment_focus", [])
+        for _ in range(max_upgrades):
+            img = self.open_build_tab("smith")
+            if img is None:
+                break
+            ore = self.read_ore(img)
+            items = parse_equipment(self.reader.lines(img, ui.BUILD_PANEL), img)
+            log.info("ore: %s", ", ".join(f"{k} {v:,}" for k, v in ore.items()))
+            for i in items:
+                log.info("  equipment %-18s %s %s", i.name, "epic  " if i.epic else "common",
+                         ", ".join(f"{v:,} {k}" for k, v in i.costs.items()))
+            choice = choose_equipment(items, ore, focus)
+            if choice is None:
+                log.info("no equipment upgrade affordable")
+                break
+            if not self.start_equipment_upgrade(choice):
+                break
+            self.go_home()
+        if not self.dry_run:
+            self.state["equipment_checked_at"] = time.time()
+        self.go_home()
+
+    def start_equipment_upgrade(self, item) -> bool:
+        self.tap(item.tap, wait=2)
+        img = self.screen()
+        title = self.reader.read(img, ui.UPGRADE_TITLE)
+        if "upgrade" not in title.lower():
+            log.warning("expected an equipment popup after tapping %s, saw %r", item.name, title)
+            self.dump("no_equipment_popup", img)
+            return False
+        if self.dry_run:
+            log.info("[dry run] would confirm: %s", title)
+            self.tap(ui.UPGRADE_CLOSE)
+            return False
+        self.tap(ui.EQUIP_CONFIRM, wait=2.5)
+        after = self.screen()
+        new_title = self.reader.read(after, ui.UPGRADE_TITLE)
+        if new_title == title:
+            # The same popup is still up: the upgrade didn't go through, or a prompt
+            # (e.g. buy missing ore with gems) appeared. Never accept those.
+            log.warning("equipment upgrade %s did not go through", item.name)
+            self.dump("equipment_blocked", after)
+            return False
+        log.info("upgraded equipment: %s", title)
         return True
 
     def _remember_builders(self, busy: list[Busy]) -> None:
@@ -437,6 +541,9 @@ class Bot:
         if (status.free_builders or 0) > 0 or status.free_builders is None or not builder_due or builder_due <= time.time():
             self.upgrade_pass(status)
             status = self.home_status(self.screen())
+        self.lab_pass(status)
+        self.equipment_pass()
+        status = self.home_status(self.screen())
 
         ready, star = self.open_army()
         go, why = should_attack(ready, status.fill, self.full_at)
@@ -449,6 +556,8 @@ class Bot:
         candidates = [(army_every, "next army check")]
         if self.state.get("next_builder_free"):
             candidates.append((self.state["next_builder_free"] - now + 30, "next builder frees up"))
+        if self.state.get("lab_free_at"):
+            candidates.append((self.state["lab_free_at"] - now + 30, "lab frees up"))
         if star and star > 0:
             candidates.append((star + 30, "star bonus resets"))
         if attacked:

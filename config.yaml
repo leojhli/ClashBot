@@ -14,6 +14,16 @@ touch_device: /dev/input/event0   # multi-touch screen used for pinch-zoom (adb 
 strategy: max
 max_heroes_upgrading: 1          # guides: upgrade heroes one at a time so you can still attack
 
+# ---- laboratory ------------------------------------------------------------------
+# Research these first (the army you farm with), in this order. After them the lab
+# picks whatever spends the fullest resource, shortest research first.
+lab_focus: [dragon, yeti, rage spell, freeze spell, balloon, lightning spell]
+
+# ---- hero equipment (Blacksmith) ---------------------------------------------------
+# Ore goes to equipped items only: these first, then other epics, then cheapest commons.
+equipment_focus: [giant gauntlet, frozen arrow, dark crown]
+equipment_check_hours: 6         # ore only comes from battles and events, so check now and then
+
 # ---- farming ---------------------------------------------------------------------
 storage_full_at: 0.95            # a storage this full counts as full; its loot is ignored
 min_loot: 1500000                # usable loot (gold + elixir + dark x dark_weight) needed to attack

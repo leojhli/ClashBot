@@ -15,13 +15,21 @@ NEXT = (1455, 640)                # scouting: "Next"
 END_BATTLE = (115, 668)           # scouting/battle: "End Battle"
 BUILD_MENU_CLOSE = (1572, 28)     # build menu: red X
 UPGRADE_CLOSE = (1413, 70)        # upgrade popup: red X
-UPGRADE_CONFIRM = (1120, 785)     # upgrade popup: "Confirm <cost>"
+UPGRADE_CONFIRM = (1120, 785)     # upgrade popup: "Confirm <cost>". The button left of it
+                                  # ("Confirm Hammer of ...") spends a magic item: never tap it.
+EQUIP_CONFIRM = (1250, 785)       # equipment upgrade popup: "Confirm <ore>"
+
+# Tabs along the bottom of the Build menu.
+BUILD_TABS = {"builders": (1222, 850), "lab": (1330, 850), "smith": (1438, 850)}
 
 # ---- text boxes ----------------------------------------------------------------
 GOLD = (1365, 28, 170, 40)
 ELIXIR = (1365, 90, 170, 40)
 DARK = (1390, 152, 140, 40)
 BUILDERS = (1418, 674, 72, 40)    # "0/5" above the Build button
+
+# Ore counts, shown where gold/elixir/dark are while the Blacksmith tab is open.
+ORE = {"shiny": (965, 28, 125, 40), "glowy": (965, 90, 125, 40), "starry": (965, 152, 125, 40)}
 
 ARMY_COUNT = (718, 193, 120, 34)  # "265/265"
 SPELL_COUNT = (735, 418, 60, 30)  # "11/11"

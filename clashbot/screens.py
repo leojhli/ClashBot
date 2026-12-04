@@ -26,7 +26,8 @@ CHECKS: list[tuple[Screen, tuple[int, int, int, int], tuple[str, ...]]] = [
     (Screen.DISCONNECTED, ui.DIALOG_TITLE,
      ("anyone there", "disconnected", "connection", "another device", "maintenance", "break", "update")),
     (Screen.UPGRADE_POPUP, ui.UPGRADE_TITLE, ("upgrade",)),
-    (Screen.BUILD_MENU, ui.BUILD_PANEL_HEADER, ("buildings", "heroes")),
+    # Header per tab: "Buildings & Heroes", "Army Upgrades" (lab), "Hero Equipment" (blacksmith)
+    (Screen.BUILD_MENU, ui.BUILD_PANEL_HEADER, ("buildings", "heroes", "upgrades", "equipment")),
     (Screen.ARMY, ui.ARMY_HEADER, ("my army", "army")),
     (Screen.SCOUT, ui.NEXT_LABEL, ("next",)),
     (Screen.BATTLE, ui.BATTLE_TIMER_LABEL, ("battle ends", "ends in")),

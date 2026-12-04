@@ -193,6 +193,104 @@ def choose_upgrade(
     return None
 
 
+# ---- laboratory ------------------------------------------------------------------------
+# Lab guides agree: research the troops and spells of the army you attack with first
+# (they decide how much loot you get), then everything else. `lab_focus` in config.yaml
+# lists that army. Among the rest, spend the resource that is fullest, then the
+# shortest research, so the lab is never idle for long.
+
+
+def focus_rank(name: str, focus: list[str]) -> int:
+    """Index of the first focus keyword `name` matches; len(focus) if none."""
+    for i, kw in enumerate(focus):
+        if _matches(name, kw):
+            return i
+    return len(focus)
+
+
+def choose_research(
+    options: list[Option], resources: dict[str, int], fill: dict[str, float], focus: list[str]
+) -> Option | None:
+    affordable = [o for o in options if o.cost and o.resource and resources.get(o.resource, 0) >= o.cost]
+    if not affordable:
+        return None
+    return min(
+        affordable,
+        key=lambda o: (focus_rank(o.name, focus), -fill.get(o.resource, 0), o.seconds or 10**9),
+    )
+
+
+# ---- hero equipment (Blacksmith) ------------------------------------------------------
+# Equipment upgrades are instant and paid in ore. Guides: put ore into the equipment
+# you actually use, epics first (they scale best, and only they take starry ore);
+# commons are cheap, so top them up with spare shiny ore. Only equipped items are
+# upgraded. `equipment_focus` in config.yaml puts favourites first.
+EPIC_EQUIPMENT = (
+    "giant gauntlet", "spiky ball", "snake bracelet", "frozen arrow", "magic mirror",
+    "action figure", "fireball", "lavaloon puppet", "heroic torch", "electro boots",
+    "rocket spear", "dark crown", "meteor staff",
+)
+ORES = ("shiny", "glowy", "starry")
+
+
+@dataclass
+class Equipment:
+    name: str
+    tap: tuple[int, int]
+    costs: dict[str, int]   # ore -> amount for the next level
+    epic: bool = False
+
+
+def classify_ore_icon(img: np.ndarray, x: int, y: int, r: int = 6) -> str | None:
+    """Shiny (blue), glowy (purple) or starry (orange) from the icon at (x, y)."""
+    patch = img[max(0, y - r) : y + r, max(0, x - r) : x + r]
+    if patch.size == 0:
+        return None
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(int)
+    h, s = hsv[:, 0], hsv[:, 1]
+    sat = s > 100
+    votes = {
+        "shiny": (sat & (h >= 88) & (h <= 112)).mean(),
+        "glowy": (sat & (h >= 130) & (h <= 160)).mean(),
+        "starry": (sat & (h >= 5) & (h <= 30)).mean(),
+    }
+    best = max(votes, key=votes.get)
+    return best if votes[best] > 0.2 else None
+
+
+def parse_equipment(lines: list[Line], img: np.ndarray | None = None, name_max_x: int = 1470) -> list[Equipment]:
+    """Equipped items from the Blacksmith tab. Each row: name, 'Equipped', then one to
+    three ore costs stacked on the right (the stack can start a little above the name)."""
+    lines = sorted(lines, key=lambda l: (l.y, l.x))
+    stop = next((l.y for l in lines if "unequipped" in _norm(l.text)), 10**9)
+    names = [
+        l for l in lines
+        if l.x < name_max_x and l.y < stop and len(re.sub(r"[^A-Za-z]", "", l.text)) >= 3
+        and "equipped" not in _norm(l.text)
+    ]
+    items = [Equipment(n.text, n.center, {}, any(_matches(n.text, e) for e in EPIC_EQUIPMENT)) for n in names]
+    for ln in lines:
+        if ln.x < name_max_x or ln.y >= stop or not re.search(r"\d", ln.text):
+            continue
+        owner = [i for i, n in enumerate(names) if n.y <= ln.y + 15]
+        if not owner or ln.y - names[owner[-1]].y > 50:
+            continue
+        item = items[owner[-1]]
+        ore = classify_ore_icon(img, min(img.shape[1] - 7, ln.x + ln.w + 14), ln.center[1]) if img is not None else None
+        ore = ore or ORES[min(len(item.costs), 2)]
+        amount = parse_int(ln.text)
+        if amount and ore not in item.costs:
+            item.costs[ore] = amount
+    return [i for i in items if i.costs]
+
+
+def choose_equipment(items: list[Equipment], ore: dict[str, int], focus: list[str]) -> Equipment | None:
+    affordable = [i for i in items if all(ore.get(k, 0) >= v for k, v in i.costs.items())]
+    if not affordable:
+        return None
+    return min(affordable, key=lambda i: (focus_rank(i.name, focus), not i.epic, i.costs.get("shiny", 0)))
+
+
 # ---- attacking -----------------------------------------------------------------------
 
 

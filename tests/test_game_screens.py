@@ -8,7 +8,9 @@ from clashbot import ui
 from clashbot.attack import Card, classify_cards, edge_points, find_cards, parse_count, path_points
 from clashbot.ocr import TextReader, bar_fill
 from clashbot.screens import Screen, identify
-from clashbot.strategy import classify, classify_resource_icon, parse_build_menu
+from clashbot.strategy import (
+    choose_equipment, choose_research, classify, classify_resource_icon, parse_build_menu, parse_equipment,
+)
 from clashbot.vision import TemplateLibrary
 
 FIX = Path(__file__).parent / "fixtures"
@@ -27,7 +29,8 @@ def reader():
     ("home", Screen.HOME), ("battle_menu", Screen.BATTLE_MENU), ("army", Screen.ARMY),
     ("scout", Screen.SCOUT), ("battle", Screen.BATTLE), ("build_menu", Screen.BUILD_MENU),
     ("upgrade_popup", Screen.UPGRADE_POPUP), ("disconnected", Screen.DISCONNECTED),
-    ("exit_dialog", Screen.EXIT_DIALOG),
+    ("exit_dialog", Screen.EXIT_DIALOG), ("lab_tab", Screen.BUILD_MENU), ("smith_tab", Screen.BUILD_MENU),
+    ("lab_popup", Screen.UPGRADE_POPUP), ("equipment_popup", Screen.UPGRADE_POPUP),
 ])
 def test_identify_screens(reader, name, screen):
     assert identify(reader, img(name)) is screen
@@ -109,3 +112,39 @@ def test_build_menu_end_to_end(reader):
 def test_star_bonus_timer_with_double_digit_hours(reader):
     # '11h' is read as '1h' at normal size; read_duration upscales to avoid that
     assert reader.read_duration(img("battle_menu_11h"), ui.STAR_BONUS_NEXT) == 11 * 3600 + 28 * 60
+
+
+@pytest.mark.slow
+def test_lab_tab(reader):
+    im = img("lab_tab")
+    busy, options = parse_build_menu(reader.lines(im, ui.BUILD_PANEL))
+    assert [b.name.lower() for b in busy] == ["dragon"]
+    assert busy[0].seconds_left == 3 * 86400 + 5 * 3600
+    for o in options:
+        o.resource = classify_resource_icon(im, min(1592, o.cost_line.x + o.cost_line.w + 15), o.cost_line.center[1])
+    by_name = {o.name.lower(): o for o in options}
+    assert by_name["freeze spell"].cost == 7_000_000 and by_name["freeze spell"].resource == "elixir"
+    assert by_name["hog rider"].cost == 50_000 and by_name["hog rider"].resource == "dark"
+    full = {"gold": 1.0, "elixir": 1.0, "dark": 1.0}
+    res = {"gold": 14_000_000, "elixir": 13_000_000, "dark": 240_000}
+    # Freeze is in the focus list, so it beats cheaper dark research.
+    assert choose_research(options, res, full, ["dragon", "freeze spell"]).name.lower() == "freeze spell"
+    # Without focus, the fullest resource wins; all full here, so shortest dark research.
+    assert choose_research(options, {**res, "elixir": 0}, full, []).resource == "dark"
+
+
+@pytest.mark.slow
+def test_smith_tab(reader):
+    im = img("smith_tab")
+    assert {k: reader.read_int(im, b) for k, b in ui.ORE.items()} == {"shiny": 18456, "glowy": 2461, "starry": 101}
+    items = {i.name.lower().replace(" ", ""): i for i in parse_equipment(reader.lines(im, ui.BUILD_PANEL), im)}
+    assert len(items) == 9
+    assert items["darkorb"].costs == {"shiny": 120} and not items["darkorb"].epic
+    assert items["frozenarrow"].costs == {"shiny": 2100, "glowy": 400, "starry": 20}
+    assert items["frozenarrow"].epic
+    ore = {"shiny": 18456, "glowy": 2461, "starry": 101}
+    assert choose_equipment(list(items.values()), ore, ["frozen arrow"]).name.lower() == "frozen arrow"
+    # No focus: epics first, cheapest shiny first among them (Giant Gauntlet 1,440).
+    assert "gauntlet" in choose_equipment(list(items.values()), ore, []).name.lower()
+    # Not enough starry ore for Frozen Arrow: it is skipped.
+    assert choose_equipment(list(items.values()), {**ore, "starry": 5}, ["frozen arrow"]).name.lower() != "frozen arrow"

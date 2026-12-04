@@ -9,9 +9,11 @@ A Clash of Clans automation experiment. It reads an Android emulator's screen wi
 1. **Home:** reconnects if the game timed out, zooms to a fixed scale, and collects resource bubbles. It skips any resource whose storage is full.
 2. **Reads status:** gold, elixir and dark elixir, how full each storage is, and free builders.
 3. **Upgrades:** opens the in-game Build menu, reads every option (name, cost, resource, time) and starts the best affordable one for each free builder.
-4. **Army and star bonus:** opens Battle → Find a Match and reads the army count and the star bonus timer.
-5. **Farms:** attacks only if the army is full and some storage has room. Each base is scored only on loot that would fit, and the bot keeps pressing Next until one is worth it.
-6. **Sleeps** until the next builder frees up, the star bonus resets, or the next army check (default 15 min), whichever comes first.
+4. **Laboratory:** when the lab is idle, opens the lab tab of the Build menu and starts the best affordable research: the troops and spells in `lab_focus` first, then whatever spends the fullest resource.
+5. **Hero equipment:** every few hours, opens the Blacksmith tab, reads your ore and spends it on equipped items: `equipment_focus` first, then other epics, then the cheapest commons. These upgrades are instant.
+6. **Army and star bonus:** opens Battle → Find a Match and reads the army count and the star bonus timer.
+7. **Farms:** attacks only if the army is full and some storage has room. Each base is scored only on loot that would fit, and the bot keeps pressing Next until one is worth it.
+8. **Sleeps** until the next builder or the lab frees up, the star bonus resets, or the next army check (default 15 min), whichever comes first.
 
 ## Upgrade strategy
 
