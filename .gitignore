@@ -8,3 +8,4 @@ models/
 *.pt
 data/progress.json
 shot.png
+data/state.json

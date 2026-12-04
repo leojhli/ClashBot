@@ -1,224 +1,486 @@
-"""Main state machine: home -> collect -> upgrade -> train -> search -> attack -> home."""
+"""The bot: read the game, decide, act, then sleep until the next thing is due.
+
+One cycle:
+  1. go to the home screen, zoom out, collect resource bubbles
+  2. read resources, storage fill and free builders
+  3. if a builder is free (or we don't know when one frees up), open the
+     Build menu, read every option, and start the best affordable upgrade(s)
+  4. open Battle -> Find a Match to check the army and the star bonus timer
+  5. attack if the army is ready and some storage has room for loot
+  6. sleep until the next builder frees up or the next army check is due
+"""
 from __future__ import annotations
 
+import json
 import logging
 import time
-from enum import Enum, auto
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 
+from . import ui
 from .adb import ADB
-from .layout import BaseLayout
-from .ocr import DigitReader
-from .planner import Upgrade, load_upgrades, plan
-from .progress import Progress
-from .vision import BuildingDetector, TemplateLibrary
+from .attack import Card, classify_cards, edge_points, find_cards, parse_count, path_points
+from .ocr import TextReader, bar_fill, parse_duration
+from .screens import Screen, identify
+from .strategy import (
+    Busy,
+    choose_upgrade,
+    classify,
+    classify_resource_icon,
+    loot_threshold,
+    loot_value,
+    parse_build_menu,
+    priority,
+    should_attack,
+)
+from .vision import TemplateLibrary
 
 log = logging.getLogger("clashbot")
 
 
-class State(Enum):
-    HOME = auto()
-    COLLECT = auto()
-    UPGRADE = auto()
-    TRAIN = auto()
-    SEARCH = auto()
-    ATTACK = auto()
-    RECOVER = auto()
+@dataclass
+class HomeStatus:
+    resources: dict[str, int]
+    fill: dict[str, float]
+    free_builders: int | None
+    total_builders: int | None
+
+    def __str__(self) -> str:
+        res = ", ".join(f"{k} {v:,} ({self.fill.get(k, 0):.0%} full)" for k, v in self.resources.items())
+        return f"{res}; builders free {self.free_builders}/{self.total_builders}"
 
 
 class Bot:
     def __init__(self, cfg: dict):
         self.cfg = cfg
         self.adb = ADB(cfg.get("adb_serial"), cfg.get("adb_path", "adb"))
-        self.ui = TemplateLibrary(cfg.get("templates_dir", "templates"))
-        self.digits = DigitReader(cfg.get("digits_dir", "templates/digits"))
-        self.detector = BuildingDetector(cfg.get("yolo_weights"))
-        self.upgrades = load_upgrades(cfg.get("upgrades_csv", "data/upgrades.csv"))
-        self.layout = BaseLayout.load(cfg.get("layout_path", "data/layout.yaml"))
-        self.progress = Progress(cfg.get("progress_path", "data/progress.json"))
-        self.total_builders = cfg.get("builders", 2)
-        self.neutral_point = tuple(cfg.get("neutral_point", [50, 400]))
-        self.regions = cfg.get("regions", {})
+        self.reader = TextReader()
+        self.bubbles = TemplateLibrary(cfg.get("collect_templates", "templates/collect"), threshold=0.8)
+        self.dry_run = bool(cfg.get("dry_run", False))
+        self.strategy = cfg.get("strategy", "max")
         self.ui_wait = cfg.get("ui_wait_seconds", 1.5)
+        self.full_at = cfg.get("storage_full_at", 0.95)
         self.debug_dir = Path(cfg.get("debug_dir", "debug"))
-        self.state = State.HOME
+        self.state_path = Path(cfg.get("state_path", "data/state.json"))
+        self.state = self._load_state()
 
-    # ---- helpers -----------------------------------------------------------
+    # ---- basics ------------------------------------------------------------------
+    def _load_state(self) -> dict:
+        try:
+            return json.loads(self.state_path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def _save_state(self) -> None:
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.state_path.write_text(json.dumps(self.state, indent=2))
+
     def wait(self, seconds: float | None = None) -> None:
-        """Give the game time to finish animations / loading before the next read."""
+        """Let animations and loading finish before reading the screen again."""
         time.sleep(self.ui_wait if seconds is None else seconds)
 
     def screen(self):
         return self.adb.screenshot()
 
-    def tap_template(self, name: str) -> bool:
-        m = self.ui.find(self.screen(), name)
-        if m is None:
-            return False
-        self.adb.tap(m.x, m.y)
-        self.wait()
-        return True
+    def tap(self, xy: tuple[int, int], wait: float | None = None) -> None:
+        self.adb.tap(int(xy[0]), int(xy[1]))
+        if wait != 0:
+            self.wait(wait)
 
-    def read(self, screen, key: str) -> int | None:
-        region = self.regions.get(key)
-        return self.digits.read(screen, region) if region else None
+    def where(self, img=None) -> Screen:
+        return identify(self.reader, self.screen() if img is None else img)
 
-    def deselect(self) -> None:
-        """Tap an empty patch of ground to close a building's menu."""
-        self.adb.tap(*self.neutral_point)
-        self.wait()
-
-    def close_popups(self) -> None:
-        for name in ("close_x", "okay_button"):
-            self.tap_template(name)
-        self.deselect()
-
-    def free_builders(self, screen) -> int:
-        """Free builders from the "2/5" counter, or from progress.json if OCR fails."""
-        region = self.regions.get("free_builders")
-        frac = self.digits.read_fraction(screen, region) if region else None
-        if frac is not None:
-            return frac[0]
-        return max(0, self.total_builders - self.progress.busy_count(time.time()))
-
-    def upgrade_one(self, u: Upgrade, pos: tuple[int, int]) -> bool:
-        """Tap a building, then Upgrade, then confirm. True if the upgrade started."""
-        self.adb.tap(*pos)
-        self.wait()
-        if not self.tap_template("upgrade_button"):
-            log.warning("no upgrade button for %s (wrong position or maxed?)", u.building)
-            self.dump(f"no_upgrade_{u.building}")
-            self.deselect()
-            return False
-        if not self.tap_template("upgrade_confirm"):
-            log.warning("no confirm button for %s", u.building)
-            self.close_popups()
-            return False
-        s = self.screen()
-        if self.ui.find(s, "upgrade_confirm") or self.ui.find(s, "not_enough"):
-            log.warning("upgrade of %s did not go through", u.building)
-            self.close_popups()
-            return False
-        self.deselect()
-        return True
-
-    def dump(self, tag: str) -> None:
+    def dump(self, tag: str, img=None) -> None:
         self.debug_dir.mkdir(exist_ok=True)
-        cv2.imwrite(str(self.debug_dir / f"{int(time.time())}_{tag}.png"), self.screen())
+        cv2.imwrite(str(self.debug_dir / f"{time.strftime('%Y%m%d-%H%M%S')}_{tag}.png"), self.screen() if img is None else img)
 
-    # ---- states ------------------------------------------------------------
-    def on_home(self) -> State:
-        if self.ui.find(self.screen(), "attack_button"):
-            return State.COLLECT
-        return State.RECOVER
+    def wait_for(self, screen: Screen, timeout: float = 15) -> bool:
+        end = time.time() + timeout
+        while time.time() < end:
+            if self.where() is screen:
+                return True
+            self.wait(1)
+        return False
 
-    def on_collect(self) -> State:
-        s = self.screen()
-        for name in ("collect_gold", "collect_elixir", "collect_dark"):
-            for m in self.ui.find_all(s, name):
-                self.adb.tap(m.x, m.y)
-                self.wait(0.3)
-        return State.UPGRADE
+    def zoom_out(self) -> None:
+        """Battle view: zoom all the way out so the whole enemy base is visible."""
+        self.adb.pinch_in(self.cfg.get("touch_device", "/dev/input/event0"))
+        self.wait(1)
 
-    def on_upgrade(self) -> State:
-        s = self.screen()
-        resources = {
-            "gold": self.read(s, "home_gold") or 0,
-            "elixir": self.read(s, "home_elixir") or 0,
-            "dark": self.read(s, "home_dark") or 0,
-        }
-        free = self.free_builders(s)
-        if free == 0:
-            return State.TRAIN
-        if self.layout is None:
-            log.warning("no base layout; run `python -m clashbot --calibrate` first")
-            return State.TRAIN
-        anchor = self.ui.find(s, self.layout.anchor)
-        if anchor is None:
-            log.warning("anchor %r not found on screen", self.layout.anchor)
-            self.dump("no_anchor")
-            return State.TRAIN
+    def zoom_home(self) -> None:
+        """Home view: the game lets you zoom far out into the scenery, so zoom all the
+        way out and then back in 3x. That lands on the same scale every time, with the
+        whole base on screen at the size the collect-bubble templates were cut at."""
+        dev = self.cfg.get("touch_device", "/dev/input/event0")
+        self.adb.pinch_in(dev)
+        self.wait(1)
+        self.adb.pinch(150, 450, dev)
+        self.wait(1.5)
 
-        positions = self.layout.locate(anchor.x, anchor.y)
-        now = time.time()
-        candidates = [u for u in self.progress.candidates(self.upgrades, now) if u.building in positions]
-        todo = plan(candidates, resources, free)
-        log.info("resources=%s free_builders=%s plan=%s", resources, free, [u.building for u in todo])
-        for u in todo:
-            if self.upgrade_one(u, positions[u.building]):
-                log.info("started %s -> level %s", u.building, u.to_level)
-                self.progress.start(u, time.time())
-                self.progress.save()
-        return State.TRAIN
+    # ---- getting home --------------------------------------------------------------
+    def go_home(self, attempts: int = 6) -> bool:
+        for _ in range(attempts):
+            img = self.screen()
+            s = self.where(img)
+            if s is Screen.HOME:
+                return True
+            log.info("not home (%s), backing out", s.name)
+            if s is Screen.EXIT_DIALOG:
+                self.tap(ui.EXIT_CANCEL)
+            elif s is Screen.DISCONNECTED:
+                self.reconnect(img)
+            elif s is Screen.UPGRADE_POPUP:
+                self.tap(ui.UPGRADE_CLOSE)
+            elif s is Screen.BUILD_MENU:
+                self.tap(ui.BUILD_MENU_CLOSE)
+            elif s is Screen.ARMY:
+                self.tap(ui.ARMY_CLOSE)
+            elif s is Screen.BATTLE_MENU:
+                self.adb.back()
+                self.wait()
+            elif s in (Screen.SCOUT, Screen.BATTLE):
+                self.tap(ui.END_BATTLE)
+                self._tap_text(("okay", "surrender", "return home"))
+            else:
+                if not self._tap_text(("return home", "okay", "close", "reload", "try again")):
+                    self.adb.back()
+                    self.wait()
+        self.dump("lost")
+        return self.where() is Screen.HOME
 
-    def on_train(self) -> State:
-        # TODO: open army tab, tap "train quick army" template, close.
-        if self.tap_template("army_button"):
-            self.tap_template("quick_train")
-            self.tap_template("train_confirm")
+    def reconnect(self, img) -> None:
+        """Handle the game's disconnect dialog."""
+        text = " ".join(ln.text for ln in self.reader.lines(img, ui.DIALOG_AREA)).lower()
+        if "another device" in text:
+            # You're playing on another device; reloading now would kick you off it.
+            minutes = self.cfg.get("other_device_wait_minutes", 15)
+            log.info("another device is using the account; waiting %d min before reloading", minutes)
+            time.sleep(minutes * 60)
+        log.info("game disconnected (%s); reloading", text[:60])
+        if not self._tap_text(("reload", "try again", "okay"), ui.DIALOG_AREA):
             self.adb.back()
-            self.wait()
-        return State.SEARCH
+        self.wait(15)  # the game takes a while to load back in
 
-    def on_search(self) -> State:
-        if not self.tap_template("attack_button") or not self.tap_template("find_match"):
-            return State.RECOVER
-        min_loot = self.cfg.get("min_loot", 300_000)
-        for _ in range(self.cfg.get("max_nexts", 30)):
-            self.wait(self.cfg.get("search_load_seconds", 4))
-            s = self.screen()
-            loot = (self.read(s, "loot_gold") or 0) + (self.read(s, "loot_elixir") or 0)
-            log.info("base loot=%s", loot)
-            if loot >= min_loot:
-                return State.ATTACK
-            if not self.tap_template("next_button"):
-                return State.RECOVER
-        return State.RECOVER
+    def _tap_text(self, words: tuple[str, ...], box=(0, 0, 1600, 900)) -> bool:
+        line = self.reader.find(self.screen(), box, words)
+        if line is None:
+            return False
+        log.info("tapping %r", line.text)
+        self.tap(line.center, wait=2)
+        return True
 
-    def on_attack(self) -> State:
-        # Heuristic farming deploy: target detected collectors/storages if a
-        # model is trained, otherwise deploy along the configured edge points.
-        s = self.screen()
-        targets = [m for m in self.detector.detect(s) if m.name in ("collector", "storage", "mine")]
-        points = [(m.x, m.y) for m in targets] or [tuple(p) for p in self.cfg.get("deploy_points", [])]
-        for x, y in points:
-            self.adb.tap(x, y)
-            self.wait(0.2)
-        self.wait(self.cfg.get("battle_seconds", 150))
-        self.tap_template("end_battle")
-        self.tap_template("return_home")
-        return State.HOME
+    # ---- home ---------------------------------------------------------------------------
+    def collect_resources(self, img, fill: dict[str, float]) -> int:
+        """Tap collector bubbles. Skips resources whose storage is full: tapping a
+        collector that can't empty just selects the building."""
+        taps = 0
+        for name in ("gold", "elixir", "dark"):
+            if fill.get(name, 0) >= self.full_at:
+                continue
+            for m in self.bubbles.find_all(img, name):
+                if any(x <= m.x < x + w and y <= m.y < y + h for x, y, w, h in ui.HOME_UI_MASKS):
+                    continue
+                self.tap((m.x, m.y), wait=0.3)
+                taps += 1
+        if taps:
+            log.info("collected %d resource bubbles", taps)
+            self.wait(3)  # let the counters finish rolling up before reading them
+            self.clear_selection()
+        return taps
 
-    def on_recover(self) -> State:
-        self.dump("recover")
-        for name in ("close_x", "okay_button", "return_home", "reload_game"):
-            self.tap_template(name)
-        self.adb.back()
-        self.wait(3)
-        return State.HOME
+    def clear_selection(self) -> None:
+        """Deselect any building by opening and closing the Build menu.
+        (Android Back would open the game's quit dialog instead.)"""
+        self.tap(ui.BUILD_BUTTON, wait=1.5)
+        if self.where() is Screen.BUILD_MENU:
+            self.tap(ui.BUILD_MENU_CLOSE)
 
-    # ---- loop --------------------------------------------------------------
+    def home_status(self, img) -> HomeStatus:
+        resources = {
+            "gold": self.reader.read_int(img, ui.GOLD) or 0,
+            "elixir": self.reader.read_int(img, ui.ELIXIR) or 0,
+            "dark": self.reader.read_int(img, ui.DARK) or 0,
+        }
+        fill = {k: bar_fill(img, k, y, ui.BAR_X) for k, y in ui.BAR_ROWS.items()}
+        frac = self.reader.read_fraction(img, ui.BUILDERS)
+        return HomeStatus(resources, fill, frac[0] if frac else None, frac[1] if frac else None)
+
+    # ---- upgrades -----------------------------------------------------------------------
+    def read_build_menu(self):
+        self.tap(ui.BUILD_BUTTON, wait=2)
+        img = self.screen()
+        if self.where(img) is not Screen.BUILD_MENU:
+            log.warning("build menu did not open")
+            return None, [], []
+        busy, options = parse_build_menu(self.reader.lines(img, ui.BUILD_PANEL))
+        for o in options:
+            if o.cost_line is not None:
+                icon_x = min(1592, o.cost_line.x + o.cost_line.w + 15)
+                o.resource = classify_resource_icon(img, icon_x, o.cost_line.center[1])
+        return img, busy, options
+
+    def upgrade_pass(self, status: HomeStatus) -> None:
+        """Start the best affordable upgrades for every free builder."""
+        resources = dict(status.resources)
+        free = status.free_builders
+        for _ in range(8):  # bound: walls are instant, so a builder can do several
+            img, busy, options = self.read_build_menu()
+            if img is None:
+                break
+            self._remember_builders(busy)
+            log.info("builders busy: %s", ", ".join(f"{b.name} ({_fmt(b.seconds_left)})" for b in busy) or "none")
+            for o in sorted(options, key=lambda o: -priority(o.name, self.strategy)):
+                log.info("  option %-28s prio %3d  cost %s %s  time %s", o.name, priority(o.name, self.strategy),
+                         f"{o.cost:,}" if o.cost else "?", o.resource or "?", _fmt(o.seconds))
+            if free is not None and free <= 0:
+                log.info("no free builder")
+                break
+            choice = choose_upgrade(options, resources, busy, self.strategy, self.cfg.get("max_heroes_upgrading", 1))
+            if choice is None:
+                log.info("nothing affordable worth starting")
+                break
+            log.info("chose %s (prio %d) for %s %s", choice.name, priority(choice.name, self.strategy),
+                     f"{choice.cost:,}", choice.resource)
+            if not self.start_upgrade(choice, resources):
+                break
+            resources[choice.resource] -= choice.cost
+            free = None if free is None else free - 1
+            self.state.pop("next_builder_free", None)  # timers changed; re-read next pass
+            self.go_home()
+            img2 = self.screen()
+            status2 = self.home_status(img2)
+            resources, free = dict(status2.resources), status2.free_builders
+        self.go_home()
+
+    def start_upgrade(self, option, resources: dict[str, int]) -> bool:
+        self.tap(option.tap, wait=2)
+        img = self.screen()
+        title = self.reader.read(img, ui.UPGRADE_TITLE)
+        if "upgrade" not in title.lower():
+            log.warning("expected an upgrade popup after tapping %s, saw %r", option.name, title)
+            self.dump("no_upgrade_popup", img)
+            self.go_home()
+            return False
+        want, got = classify(option.name), classify(title)
+        if want and got and want != got:
+            log.warning("popup is for %r, not %r; skipping", title, option.name)
+            self.tap(ui.UPGRADE_CLOSE)
+            return False
+        cost = self.reader.read_int(img, ui.UPGRADE_COST)
+        if cost is not None and option.resource and cost > resources.get(option.resource, 0):
+            log.warning("popup cost %s is more than we have; skipping", cost)
+            self.tap(ui.UPGRADE_CLOSE)
+            return False
+        if self.dry_run:
+            log.info("[dry run] would confirm: %s", title)
+            self.tap(ui.UPGRADE_CLOSE)
+            return False
+        self.tap(ui.UPGRADE_CONFIRM, wait=2)
+        after = self.where()
+        if after in (Screen.UPGRADE_POPUP, Screen.UNKNOWN):
+            # Something else popped up (e.g. an offer to finish a builder with gems). Never accept it.
+            log.warning("upgrade of %s did not start cleanly (%s); closing", option.name, after.name)
+            self.dump("upgrade_blocked")
+            self.go_home()
+            return False
+        log.info("started upgrade: %s", title)
+        return True
+
+    def _remember_builders(self, busy: list[Busy]) -> None:
+        times = [b.seconds_left for b in busy if b.seconds_left]
+        if times:
+            self.state["next_builder_free"] = time.time() + min(times)
+
+    # ---- army and star bonus ------------------------------------------------------------
+    def open_army(self) -> tuple[bool, int | None]:
+        """Battle -> Find a Match. Returns (army ready, seconds until star bonus; 0 = available)."""
+        self.tap(ui.BATTLE_BUTTON, wait=2)
+        img = self.screen()
+        if self.where(img) is not Screen.BATTLE_MENU:
+            log.warning("battle menu did not open")
+            return False, None
+        star_text = self.reader.read(img, ui.STAR_BONUS_NEXT, scale=2)
+        star = parse_duration(star_text) if "next" in star_text.lower() else 0
+        self.tap(ui.FIND_MATCH, wait=2)
+        img = self.screen()
+        if self.where(img) is not Screen.ARMY:
+            log.warning("army screen did not open")
+            return False, star
+        troops = self.reader.read_fraction(img, ui.ARMY_COUNT)
+        spells = self.reader.read_fraction(img, ui.SPELL_COUNT)
+        ready = bool(troops and troops[0] >= troops[1] > 0)
+        log.info("army %s, spells %s, star bonus %s", troops, spells,
+                 "available now" if star == 0 else f"in {_fmt(star)}" if star else "unknown")
+        if star is not None:
+            self.state["star_bonus_at"] = time.time() + star
+        return ready, star
+
+    # ---- farming --------------------------------------------------------------------------
+    def farm(self, status: HomeStatus, star_ready: bool) -> bool:
+        """From the army screen: search for a base worth hitting and attack it."""
+        if self.dry_run:
+            log.info("[dry run] would press Attack! and search")
+            return False
+        self.tap(ui.ARMY_ATTACK, wait=0)
+        threshold = loot_threshold(self.cfg.get("min_loot", 1_500_000), star_ready)
+        for i in range(self.cfg.get("max_nexts", 40)):
+            if not self.wait_for(Screen.SCOUT, timeout=20):
+                log.warning("search screen did not appear")
+                self.go_home()
+                return False
+            img = self.screen()
+            loot = {
+                "gold": self.reader.read_int(img, ui.LOOT_GOLD) or 0,
+                "elixir": self.reader.read_int(img, ui.LOOT_ELIXIR) or 0,
+                "dark": self.reader.read_int(img, ui.LOOT_DARK) or 0,
+            }
+            value = loot_value(loot, status.fill, self.full_at, self.cfg.get("dark_weight", 60))
+            log.info("base %d: gold %s elixir %s dark %s -> usable value %s (need %s)", i + 1,
+                     f"{loot['gold']:,}", f"{loot['elixir']:,}", f"{loot['dark']:,}", f"{value:,}", f"{threshold:,}")
+            if value >= threshold:
+                return self.attack()
+            self.tap(ui.NEXT, wait=0)
+        log.info("no base good enough after %d searches", self.cfg.get("max_nexts", 40))
+        self.go_home()
+        return False
+
+    def attack(self) -> bool:
+        self.zoom_out()
+        img = self.screen()
+        y0 = ui.CARD_LABEL_Y[0]
+        cards = [Card(cx, parse_count(self.reader.read(img, (cx - 5, y0, 60, 30)))) for cx in find_cards(img)]
+        classify_cards(cards)
+        log.info("cards: %s", ", ".join(f"{c.kind}{'x' + str(c.count) if c.count else ''}@{c.cx}" for c in cards))
+        troops = [c for c in cards if c.kind == "troop"]
+        singles = [c for c in cards if c.kind == "single"]
+        spells = [c for c in cards if c.kind == "spell"]
+        if not troops and not singles:
+            log.warning("no troops found in the bar; ending")
+            self.dump("no_troops", img)
+            self.go_home()
+            return False
+
+        for c in troops:
+            self.tap((c.cx, ui.CARD_TAP_Y), wait=0.2)
+            for p in edge_points(c.count or 1):
+                self.tap(p, wait=0)
+        hero_spots = edge_points(len(singles), start=0.4, end=0.6) if singles else []
+        for c, p in zip(singles, hero_spots):
+            self.tap((c.cx, ui.CARD_TAP_Y), wait=0.2)
+            self.tap(p, wait=0)
+        self.redeploy_leftovers(troops)
+        self.dump("deployed")
+        self.wait(6)
+        if spells:
+            first = spells[0]
+            self.tap((first.cx, ui.CARD_TAP_Y), wait=0.2)
+            for p in path_points(first.count or 1):
+                self.tap(p, wait=0)
+        self.wait(4)
+        for c in singles:  # second tap on a deployed hero uses its ability
+            self.tap((c.cx, ui.CARD_TAP_Y), wait=0.2)
+        self.wait(8)
+        for c in spells[1:]:
+            self.tap((c.cx, ui.CARD_TAP_Y), wait=0.2)
+            for p in path_points(c.count or 1, 0.55, 0.75):
+                self.tap(p, wait=0)
+        return self.finish_battle()
+
+    def redeploy_leftovers(self, troops: list[Card]) -> None:
+        """Taps that land in the enemy's red zone deploy nothing (the red zone grows with
+        their layout). Re-read each troop card and drop what's left further out."""
+        for offset in (45, 85):
+            img = self.screen()
+            y0 = ui.CARD_LABEL_Y[0]
+            left = [(c, parse_count(self.reader.read(img, (c.cx - 5, y0, 60, 30))) or 0) for c in troops]
+            left = [(c, n) for c, n in left if n > 0]
+            if not left:
+                return
+            log.info("redeploying %s further out (%dpx)", ", ".join(f"x{n}@{c.cx}" for c, n in left), offset)
+            for c, n in left:
+                self.tap((c.cx, ui.CARD_TAP_Y), wait=0.2)
+                for p in edge_points(n, offset=offset):
+                    self.tap(p, wait=0)
+
+    def finish_battle(self, timeout: float = 200) -> bool:
+        end = time.time() + timeout
+        while time.time() < end:
+            self.wait(5)
+            img = self.screen()
+            if self.where(img) is Screen.BATTLE:
+                continue
+            line = self.reader.find(img, ui.RESULTS_AREA, ("return home", "home"))
+            if line:
+                self.dump("results", img)
+                log.info("battle over; returning home")
+                self.tap(line.center, wait=4)
+                return True
+        log.info("battle timed out; ending it")
+        self.go_home()
+        return True
+
+    # ---- the loop -----------------------------------------------------------------------
+    def cycle(self) -> tuple[float, str]:
+        """One full pass. Returns (seconds to sleep, why)."""
+        if not self.go_home():
+            return 60, "could not reach the home screen"
+        self.zoom_home()
+        img = self.screen()
+        status = self.home_status(img)
+        if self.collect_resources(img, status.fill):
+            status = self.home_status(self.screen())
+        log.info("home: %s", status)
+
+        builder_due = self.state.get("next_builder_free")
+        if (status.free_builders or 0) > 0 or status.free_builders is None or not builder_due or builder_due <= time.time():
+            self.upgrade_pass(status)
+            status = self.home_status(self.screen())
+
+        ready, star = self.open_army()
+        go, why = should_attack(ready, status.fill, self.full_at)
+        log.info("attack? %s (%s)", "yes" if go else "no", why)
+        attacked = self.farm(status, star == 0) if go else False
+        self.go_home()
+
+        now = time.time()
+        army_every = self.cfg.get("army_check_minutes", 15) * 60
+        candidates = [(army_every, "next army check")]
+        if self.state.get("next_builder_free"):
+            candidates.append((self.state["next_builder_free"] - now + 30, "next builder frees up"))
+        if star and star > 0:
+            candidates.append((star + 30, "star bonus resets"))
+        if attacked:
+            candidates.append((60, "collect after attack"))
+        secs, reason = min(candidates)
+        secs = max(60, min(secs, self.cfg.get("max_sleep_minutes", 60) * 60))
+        self.state["last_cycle"] = now
+        self._save_state()
+        return secs, reason
+
     def run(self, cycles: int | None = None) -> None:
         self.adb.connect()
-        handlers = {
-            State.HOME: self.on_home,
-            State.COLLECT: self.on_collect,
-            State.UPGRADE: self.on_upgrade,
-            State.TRAIN: self.on_train,
-            State.SEARCH: self.on_search,
-            State.ATTACK: self.on_attack,
-            State.RECOVER: self.on_recover,
-        }
         done = 0
         while cycles is None or done < cycles:
-            log.info("state=%s", self.state.name)
             try:
-                nxt = handlers[self.state]()
+                secs, why = self.cycle()
             except Exception:
-                log.exception("error in %s", self.state.name)
-                nxt = State.RECOVER
-            if self.state is State.ATTACK and nxt is State.HOME:
-                done += 1
-            self.state = nxt
+                log.exception("cycle failed")
+                self.dump("error")
+                secs, why = 120, "retry after error"
+            done += 1
+            if cycles is not None and done >= cycles:
+                break
+            log.info("sleeping %s (%s)", _fmt(int(secs)), why)
+            time.sleep(secs)
+
+
+def _fmt(seconds: int | float | None) -> str:
+    if seconds is None:
+        return "?"
+    s = int(seconds)
+    d, s = divmod(s, 86400)
+    h, s = divmod(s, 3600)
+    m, s = divmod(s, 60)
+    return " ".join(f"{v}{u}" for v, u in ((d, "d"), (h, "h"), (m, "m")) if v) or f"{s}s"

@@ -1,6 +1,7 @@
 opencv-python>=4.9
 numpy>=1.26
 pyyaml>=6.0
+rapidocr-onnxruntime>=1.3
 pytest>=8.0
-# optional, for the building detector
+# optional, for a building detector
 # ultralytics>=8.3

@@ -43,3 +43,28 @@ class ADB:
 
     def back(self) -> None:
         subprocess.run(self._cmd("shell", "input", "keyevent", "4"), check=True)
+
+    def pinch(self, gap_from: int, gap_to: int, device: str = "/dev/input/event0", steps: int = 20) -> None:
+        """Two-finger pinch about the screen centre. Fingers closing (gap_to <
+        gap_from) zooms the game out; opening zooms in, by about gap_to/gap_from.
+
+        `input` can't do multi-touch, so this writes raw multi-touch events to
+        the emulator's touchscreen. The fingers move along the portrait Y axis
+        through the centre, which is the landscape X axis either way round.
+        """
+        cx, cy = 450, 800  # centre in the touchscreen's portrait coordinates
+        script = ["d=" + device, "s(){ sendevent $d $1 $2 $3; }"]
+        for i in range(steps + 1):
+            gap = gap_from + (gap_to - gap_from) * i / steps
+            a, b = int(cy - gap / 2), int(cy + gap / 2)
+            if i == 0:
+                script += [f"s 3 47 0; s 3 57 201; s 3 53 {cx}; s 3 54 {a}",
+                           f"s 3 47 1; s 3 57 202; s 3 53 {cx}; s 3 54 {b}", "s 1 330 1; s 0 0 0"]
+            else:
+                script.append(f"s 3 47 0; s 3 54 {a}; s 3 47 1; s 3 54 {b}; s 0 0 0")
+        script.append("s 3 47 0; s 3 57 -1; s 3 47 1; s 3 57 -1; s 1 330 0; s 0 0 0")
+        subprocess.run(self._cmd("shell", "\n".join(script)), check=True)
+
+    def pinch_in(self, device: str = "/dev/input/event0") -> None:
+        """Zoom the game all the way out."""
+        self.pinch(900, 100, device)

@@ -9,36 +9,21 @@ from .bot import Bot
 def main() -> None:
     ap = argparse.ArgumentParser(prog="clashbot")
     ap.add_argument("--config", default="config.yaml")
-    ap.add_argument("--cycles", type=int, default=None, help="attacks to run, default forever")
+    ap.add_argument("--cycles", type=int, default=None, help="cycles to run, default forever")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="read everything and log decisions, but never confirm upgrades or attack")
     ap.add_argument("--screenshot", metavar="PATH", help="save one screenshot and exit")
-    ap.add_argument("--calibrate", action="store_true", help="record building positions")
-    ap.add_argument("--image", metavar="PATH", help="with --calibrate: use a saved screenshot")
     args = ap.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    for noisy in ("RapidOCR", "onnxruntime"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
+    if args.dry_run:
+        cfg["dry_run"] = True
 
     bot = Bot(cfg)
-    if args.calibrate:
-        import cv2
-
-        from .calibrate import calibrate
-
-        if args.image:
-            screen = cv2.imread(args.image, cv2.IMREAD_COLOR)
-            if screen is None:
-                raise SystemExit(f"could not read {args.image}")
-        else:
-            bot.adb.connect()
-            screen = bot.screen()
-        calibrate(
-            screen,
-            bot.ui,
-            cfg.get("layout_anchor", "anchor_townhall"),
-            cfg.get("layout_path", "data/layout.yaml"),
-        )
-        return
     if args.screenshot:
         import cv2
 

@@ -1,37 +1,32 @@
-# ADB target. BlueStacks usually exposes 127.0.0.1:5555, LDPlayer 127.0.0.1:5555 / emulator-5554.
-adb_serial: "127.0.0.1:5555"
-adb_path: adb
+# ---- emulator ------------------------------------------------------------------
+# MuMuPlayer (ARM) publishes ADB on the VM's address; it is in "AdbHost"/"AdbPort"
+# of vms/vm0.gmadoa/misc/state.json under the MuMu install folder, and may change
+# if MuMu is reinstalled or its network is reset.
+# BlueStacks: 127.0.0.1:5555. LDPlayer: emulator-5554.
+adb_serial: "10.0.2.139:5555"
+adb_path: "C:/Program Files/Netease/MuMuPlayerARM(1)/shell/adb.exe"
+touch_device: /dev/input/event0   # multi-touch screen used for pinch-zoom (adb shell getevent -pl)
+# The emulator must run at 1600x900 landscape; screen positions live in clashbot/ui.py.
 
-templates_dir: templates
-digits_dir: templates/digits
-upgrades_csv: data/upgrades.csv
-yolo_weights: null          # e.g. models/buildings.pt once trained
+# ---- upgrades --------------------------------------------------------------------
+# max:  heroes > lab > offense > key defenses > economy > walls; Town Hall last (default)
+# rush: Town Hall first, defenses pushed down
+strategy: max
+max_heroes_upgrading: 1          # guides: upgrade heroes one at a time so you can still attack
+
+# ---- farming ---------------------------------------------------------------------
+storage_full_at: 0.95            # a storage this full counts as full; its loot is ignored
+min_loot: 1500000                # usable loot (gold + elixir + dark x dark_weight) needed to attack
+dark_weight: 60                  # 1 dark elixir is worth this much gold/elixir when scoring a base
+max_nexts: 40                    # searches before giving up (each costs gold)
+# While the daily star bonus is available, bases need only 60% of min_loot.
+
+# ---- timing ----------------------------------------------------------------------
+ui_wait_seconds: 1.5             # let the UI settle after a tap before reading the screen
+army_check_minutes: 15           # how often to check if the army is trained
+max_sleep_minutes: 60            # never sleep longer than this between cycles
+
+# ---- files -----------------------------------------------------------------------
+collect_templates: templates/collect
+state_path: data/state.json
 debug_dir: debug
-
-# Base layout (recorded with: python -m clashbot --calibrate)
-layout_path: data/layout.yaml
-layout_anchor: anchor_townhall   # templates/anchor_townhall.png
-progress_path: data/progress.json
-builders: 2                      # total builders; fallback if the builder counter can't be read
-neutral_point: [50, 400]         # empty ground to tap to close a building's menu
-
-# Seconds to let the UI settle after a tap before reading the screen again.
-ui_wait_seconds: 1.5
-search_load_seconds: 4
-battle_seconds: 150
-
-min_loot: 300000            # gold + elixir needed to attack
-max_nexts: 30
-
-# Screen regions [x, y, w, h] at your emulator resolution. Measure from a
-# screenshot (python -m clashbot --screenshot shot.png).
-regions:
-  home_gold:     [0, 0, 0, 0]
-  home_elixir:   [0, 0, 0, 0]
-  home_dark:     [0, 0, 0, 0]
-  free_builders: [0, 0, 0, 0]
-  loot_gold:     [0, 0, 0, 0]
-  loot_elixir:   [0, 0, 0, 0]
-
-# Fallback troop drop points when no building detector is trained.
-deploy_points: []

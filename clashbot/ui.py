@@ -1,0 +1,74 @@
+"""Screen coordinates for a 1600x900 landscape emulator screen.
+
+Measured from MuMuPlayer screenshots of the current game UI. Boxes are
+(x, y, w, h); points are (x, y). If you run the emulator at another
+resolution, these all need re-measuring.
+"""
+
+# ---- taps --------------------------------------------------------------------
+BATTLE_BUTTON = (105, 800)        # home: "Battle"
+BUILD_BUTTON = (1493, 800)        # home: "Build" (hammer)
+FIND_MATCH = (245, 665)           # battle menu: "Find a Match"
+ARMY_ATTACK = (1413, 800)         # my-army screen: "Attack!"
+ARMY_CLOSE = (1545, 80)           # my-army screen: red X
+NEXT = (1455, 640)                # scouting: "Next"
+END_BATTLE = (115, 668)           # scouting/battle: "End Battle"
+BUILD_MENU_CLOSE = (1572, 28)     # build menu: red X
+UPGRADE_CLOSE = (1413, 70)        # upgrade popup: red X
+UPGRADE_CONFIRM = (1120, 785)     # upgrade popup: "Confirm <cost>"
+
+# ---- text boxes ----------------------------------------------------------------
+GOLD = (1365, 28, 170, 40)
+ELIXIR = (1365, 90, 170, 40)
+DARK = (1390, 152, 140, 40)
+BUILDERS = (1418, 674, 72, 40)    # "0/5" above the Build button
+
+ARMY_COUNT = (718, 193, 120, 34)  # "265/265"
+SPELL_COUNT = (735, 418, 60, 30)  # "11/11"
+
+LOOT_GOLD = (80, 112, 135, 36)
+LOOT_ELIXIR = (80, 163, 135, 36)
+LOOT_DARK = (80, 213, 105, 36)
+
+STAR_BONUS_NEXT = (296, 850, 200, 34)   # battle menu: "Next in: 12h 3m"
+BUILD_PANEL = (1170, 60, 430, 740)      # build menu list
+UPGRADE_TITLE = (400, 40, 800, 50)      # "Upgrade Barbarian King to Level 42?"
+UPGRADE_COST = (1035, 775, 170, 45)     # cost on the Confirm button
+DAMAGE = (1500, 655, 85, 40)            # battle: "Overall Damage" percent
+
+# Labels used to tell which screen is showing.
+HOME_BUILD_LABEL = (1450, 838, 95, 38)
+BATTLE_MENU_LABEL = (125, 625, 240, 40)
+ARMY_HEADER = (250, 72, 145, 38)
+NEXT_LABEL = (1435, 598, 115, 42)
+BATTLE_TIMER_LABEL = (700, 18, 200, 28)
+BUILD_PANEL_HEADER = (1280, 14, 220, 32)
+RESULTS_AREA = (400, 560, 800, 340)     # where "Return Home" appears after a battle
+DIALOG_TITLE = (410, 360, 520, 42)      # Android dialog title, e.g. "Anyone there?"
+EXIT_TEXT = (560, 380, 480, 50)         # "Do you want to quit the game?" (Android Back on home)
+EXIT_CANCEL = (622, 578)                # its Cancel button. Never tap Okay: that quits the game.
+DIALOG_AREA = (380, 330, 840, 250)      # the whole dialog, to find "RELOAD GAME"
+
+# ---- storage bars (fill read from colour) ------------------------------------
+BAR_ROWS = {"gold": 46, "elixir": 108, "dark": 170}
+BAR_X = (1250, 1540)
+
+# ---- troop bar during scouting / battle ----------------------------------------
+TROOP_BAND_Y = (760, 870)   # rows used to find the cards
+CARD_TAP_Y = 815
+CARD_LABEL_Y = (746, 776)   # "x13" count in the card's top-right corner
+
+# ---- enemy map when fully zoomed out ------------------------------------------
+# Corners of the deploy diamond (just outside the red boundary).
+MAP_LEFT = (183, 410)
+MAP_TOP = (790, 72)
+MAP_CENTER = (790, 410)
+
+# Home screen areas covered by UI, where collect-bubble matches are ignored.
+HOME_UI_MASKS = [
+    (1240, 0, 360, 330),   # resource bars
+    (0, 0, 330, 320),      # profile and league
+    (0, 380, 200, 520),    # left buttons
+    (0, 720, 640, 180),    # battle button and bottom-left bar
+    (1150, 640, 450, 260), # builders and build button
+]

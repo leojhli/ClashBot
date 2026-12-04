@@ -1,0 +1,224 @@
+"""What to upgrade and when to attack.
+
+Upgrade priorities follow community guides current to late 2026:
+- TrophyCoach, "What to Upgrade First in Clash of Clans (2026 Order)"
+- Blueprint CoC, "TH13 Upgrade Guide 2026"
+Both put heroes and the Laboratory first, then offense buildings (army camps,
+barracks, spell factory, clan castle), then the key defenses, with storages
+and collectors after, and walls last as filler for idle builders. Both also
+say: keep every builder busy (if the best upgrade is unaffordable, start the
+next best one), upgrade heroes one at a time, and for most players max the
+base before upgrading the Town Hall rather than rushing.
+
+`strategy: max` (default) follows that. `strategy: rush` moves the Town Hall
+to the top and pushes defenses down, for players who want to climb fast.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+
+import cv2
+import numpy as np
+
+from .ocr import Line, parse_duration, parse_int
+
+# (keyword, priority). Longer / more specific keywords first so that e.g.
+# "dark elixir storage" wins over "elixir storage", "seeking air mine" over "gold mine".
+PRIORITIES: list[tuple[str, int]] = [
+    # heroes and hero buildings
+    ("archer queen", 100), ("grand warden", 99), ("royal champion", 98), ("hero hall", 97),
+    ("minion prince", 96), ("barbarian king", 95),
+    # research and hero equipment / pets
+    ("laboratory", 94), ("blacksmith", 90), ("pet house", 90),
+    # offense buildings
+    ("army camp", 88), ("clan castle", 86), ("dark barracks", 84), ("barracks", 84),
+    ("dark spell factory", 82), ("spell factory", 83), ("workshop", 80),
+    # key defenses (Blueprint's TH13 order: Scattershot, Eagle, Infernos, X-Bows, Air Defense)
+    ("scattershot", 75), ("eagle artillery", 74), ("inferno tower", 73), ("x bow", 70),
+    ("xbow", 70), ("air defense", 68), ("monolith", 68), ("spell tower", 66),
+    ("wizard tower", 64), ("bomb tower", 60), ("air sweeper", 58), ("hidden tesla", 58),
+    ("archer tower", 55), ("mortar", 55), ("cannon", 52), ("builder s hut", 50), ("builders hut", 50),
+    # economy
+    ("dark elixir storage", 48), ("gold storage", 48), ("elixir storage", 48),
+    ("dark elixir drill", 30), ("gold mine", 30), ("elixir collector", 30),
+    # traps
+    ("seeking air mine", 25), ("giant bomb", 25), ("air bomb", 25), ("spring trap", 25),
+    ("skeleton trap", 25), ("tornado trap", 25), ("bomb", 25),
+    # filler
+    ("wall", 5),
+]
+TOWN_HALL_MAX = 12      # max strategy: after everything except walls
+TOWN_HALL_RUSH = 101    # rush strategy: first
+UNKNOWN_PRIORITY = 40
+HEROES = ("archer queen", "grand warden", "royal champion", "minion prince", "barbarian king")
+DEFENSE_FLOOR, DEFENSE_CEIL = 50, 76
+
+
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z]", "", text.lower())
+
+
+def _matches(name: str, keyword: str, cutoff: float = 0.8) -> bool:
+    """Keyword appears in the OCR'd name, allowing a misread letter or two."""
+    n, k = _norm(name), _norm(keyword)
+    if not k:
+        return False
+    if k in n:
+        return True
+    if len(n) < len(k) - 1:
+        return False
+    best = max(
+        (SequenceMatcher(None, n[i : i + len(k)], k).ratio() for i in range(max(1, len(n) - len(k) + 1))),
+        default=0.0,
+    )
+    return best >= cutoff
+
+
+def classify(name: str) -> str | None:
+    """The PRIORITIES keyword (or 'town hall') this building name matches."""
+    if _matches(name, "town hall"):
+        return "town hall"
+    for kw, _ in PRIORITIES:
+        if _matches(name, kw):
+            return kw
+    return None
+
+
+def priority(name: str, strategy: str = "max") -> int:
+    kw = classify(name)
+    if kw == "town hall":
+        return TOWN_HALL_RUSH if strategy == "rush" else TOWN_HALL_MAX
+    score = dict(PRIORITIES).get(kw, UNKNOWN_PRIORITY) if kw else UNKNOWN_PRIORITY
+    if strategy == "rush" and DEFENSE_FLOOR <= score <= DEFENSE_CEIL:
+        score -= 30
+    return score
+
+
+def is_hero(name: str) -> bool:
+    return classify(name) in HEROES
+
+
+# ---- Build menu ------------------------------------------------------------------
+
+
+@dataclass
+class Busy:
+    name: str
+    seconds_left: int | None
+
+
+@dataclass
+class Option:
+    name: str
+    cost: int | None
+    seconds: int | None
+    tap: tuple[int, int]
+    cost_line: Line | None = None
+    resource: str | None = None   # filled in from the icon colour
+
+
+def _is_header(text: str) -> bool:
+    t = _norm(text)
+    return "suggested" in t or "upgrades" in t or "otherupg" in t
+
+
+def parse_build_menu(lines: list[Line], name_max_x: int = 1470) -> tuple[list[Busy], list[Option]]:
+    """Split Build-menu OCR lines into builders' current jobs and upgrade options.
+
+    Rows are a name on the left with a time (and, for options, a cost) on the
+    right. Everything above the first section header is a builder's current job.
+    """
+    rows: list[dict] = []
+    in_options = False
+    for ln in sorted(lines, key=lambda l: (l.y, l.x)):
+        if _is_header(ln.text):
+            in_options = True
+            continue
+        if ln.x < name_max_x and len(re.sub(r"[^A-Za-z]", "", ln.text)) >= 3:
+            rows.append({"name": ln.text, "tap": ln.center, "y": ln.y, "option": in_options})
+            continue
+        if not rows or ln.y - rows[-1]["y"] > 45:
+            continue
+        row = rows[-1]
+        is_number = re.fullmatch(r"[\d\s,.]+", ln.text.strip()) is not None
+        secs = parse_duration(ln.text)
+        if secs is not None and not is_number and "time" not in row:
+            row["time"] = secs
+        elif is_number and (parse_int(ln.text) or 0) >= 100 and "cost" not in row:
+            row["cost"] = parse_int(ln.text)
+            row["cost_line"] = ln
+
+    busy = [Busy(r["name"], r.get("time")) for r in rows if not r["option"]]
+    options = [
+        Option(r["name"], r.get("cost"), r.get("time"), r["tap"], r.get("cost_line"))
+        for r in rows
+        if r["option"]
+    ]
+    return busy, options
+
+
+def classify_resource_icon(img: np.ndarray, x: int, y: int, r: int = 9) -> str | None:
+    """Gold / elixir / dark from the colour of the small icon at (x, y)."""
+    patch = img[max(0, y - r) : y + r, max(0, x - r) : x + r]
+    if patch.size == 0:
+        return None
+    hsv = cv2.cvtColor(patch, cv2.COLOR_BGR2HSV).reshape(-1, 3).astype(int)
+    h, s, v = hsv[:, 0], hsv[:, 1], hsv[:, 2]
+    gold = ((h >= 15) & (h <= 35) & (s > 120) & (v > 150)).mean()
+    elixir = ((h >= 135) & (h <= 170) & (s > 90) & (v > 120)).mean()
+    dark = ((v < 70)).mean()
+    best = max((gold, "gold"), (elixir, "elixir"), (dark, "dark"))
+    return best[1] if best[0] > 0.15 else None
+
+
+def choose_upgrade(
+    options: list[Option],
+    resources: dict[str, int],
+    busy: list[Busy],
+    strategy: str = "max",
+    max_heroes_upgrading: int = 1,
+) -> Option | None:
+    """Highest-priority option we can afford right now."""
+    heroes_busy = sum(1 for b in busy if is_hero(b.name))
+    ranked = sorted(options, key=lambda o: priority(o.name, strategy), reverse=True)
+    for o in ranked:
+        if o.cost is None or o.resource is None:
+            continue
+        if is_hero(o.name) and heroes_busy >= max_heroes_upgrading:
+            continue
+        if resources.get(o.resource, 0) >= o.cost:
+            return o
+    return None
+
+
+# ---- attacking -----------------------------------------------------------------------
+
+
+def storage_room(fill: dict[str, float], full_at: float = 0.95) -> dict[str, bool]:
+    return {k: v < full_at for k, v in fill.items()}
+
+
+def loot_value(loot: dict[str, int], fill: dict[str, float], full_at: float = 0.95, dark_weight: int = 60) -> int:
+    """Loot that would actually fit, with dark elixir weighted up to gold/elixir terms."""
+    room = storage_room(fill, full_at)
+    total = 0
+    for res, amount in loot.items():
+        if room.get(res, True):
+            total += amount * (dark_weight if res == "dark" else 1)
+    return total
+
+
+def should_attack(army_ready: bool, fill: dict[str, float], full_at: float = 0.95) -> tuple[bool, str]:
+    if not army_ready:
+        return False, "army not ready"
+    room = storage_room(fill, full_at)
+    if not any(room.values()):
+        return False, "all storages full: spend resources before farming"
+    return True, "army ready and storage has room for " + ", ".join(k for k, v in room.items() if v)
+
+
+def loot_threshold(base: int, star_bonus_ready: bool, star_bonus_factor: float = 0.6) -> int:
+    """Accept smaller bases while the daily star bonus is up, to collect it sooner."""
+    return int(base * star_bonus_factor) if star_bonus_ready else base
