@@ -1,54 +1,74 @@
 # ClashBot
 
-A Clash of Clans automation experiment. It uses computer vision to read the screen of an Android emulator and a state machine to collect resources, plan upgrades, train troops and farm.
+A Clash of Clans automation experiment. It reads an Android emulator's screen with OCR and template matching, then upgrades your base and farms resources on a schedule.
 
-> Running bots breaks Supercell's Terms of Service and can get the account banned. Use an alt account.
+> Running bots breaks Supercell's Terms of Service and can get the account banned.
 
-## How it works
+## What it does each cycle
 
-```
-Emulator ──screenshots (ADB)──► Perception ──► Game state ──► Decision engine ──taps (ADB)──► Emulator
-                                (templates,                    (state machine,
-                                 digit OCR,                     upgrade planner,
-                                 optional YOLO)                 loot threshold)
-```
+1. **Home:** reconnects if the game timed out, zooms to a fixed scale, and collects resource bubbles. It skips any resource whose storage is full.
+2. **Reads status:** gold, elixir and dark elixir, how full each storage is, and free builders.
+3. **Upgrades:** opens the in-game Build menu, reads every option (name, cost, resource, time) and starts the best affordable one for each free builder.
+4. **Army and star bonus:** opens Battle → Find a Match and reads the army count and the star bonus timer.
+5. **Farms:** attacks only if the army is full and some storage has room. Each base is scored only on loot that would fit, and the bot keeps pressing Next until one is worth it.
+6. **Sleeps** until the next builder frees up, the star bonus resets, or the next army check (default 15 min), whichever comes first.
 
-| Module | Role |
-|---|---|
-| `clashbot/adb.py` | Screenshots, taps and swipes over ADB |
-| `clashbot/vision.py` | Template matching for UI buttons; optional YOLO building detector |
-| `clashbot/ocr.py` | Reads numbers (resources, loot, builders) with digit templates |
-| `clashbot/planner.py` | Greedy upgrade scheduler over `data/upgrades.csv` |
-| `clashbot/bot.py` | Main loop: HOME → COLLECT → UPGRADE → TRAIN → SEARCH → ATTACK, with RECOVER on errors |
+## Upgrade strategy
+
+Priorities come from late-2026 community guides ([TrophyCoach upgrade priority](https://trophycoach.com/clash-of-clans/guides/upgrade-priority-guide), [Blueprint CoC TH13 guide](https://blueprintcoc.com/blogs/town-hall-13/best-th13-upgrade-guide)):
+
+1. Heroes (Archer Queen, Grand Warden, Royal Champion, Minion Prince, Barbarian King) and the Hero Hall
+2. Laboratory, Blacksmith, Pet House
+3. Offense buildings: Army Camps, Clan Castle, Barracks, Spell Factory, Workshop
+4. Key defenses: Scattershot, Eagle Artillery, Inferno Towers, X-Bows, Air Defenses, then the rest
+5. Storages, then collectors and traps
+6. Walls last, as filler
+
+Rules from the same guides:
+- Keep every builder busy. If the top upgrade is unaffordable, start the next best one.
+- Upgrade only one hero at a time, so you can still attack.
+- Max the base before upgrading the Town Hall (`strategy: max`).
+
+`strategy: rush` puts the Town Hall first and pushes defenses down. The table is in `clashbot/strategy.py`.
 
 ## Setup
 
-1. Install an emulator (BlueStacks or LDPlayer), enable ADB in its settings, install Clash of Clans.
-2. Install [platform-tools](https://developer.android.com/tools/releases/platform-tools) so `adb` is on PATH.
-3. Install the Python dependencies:
+1. Run an emulator at **1600x900** landscape with ADB enabled. MuMuPlayer, BlueStacks 5 and LDPlayer 9 all work.
+2. Install the dependencies:
    ```
    python -m venv .venv
    .venv\Scripts\activate
    pip install -r requirements.txt
    ```
-4. Set `adb_serial` in `config.yaml`, then take a screenshot:
+3. Set `adb_serial` and `adb_path` in `config.yaml`, then check the connection:
    ```
    python -m clashbot --screenshot shot.png
    ```
-5. Crop UI templates and digits from that screenshot into `templates/` (see `templates/README.md`) and fill in `regions` in `config.yaml`.
-6. Fill `data/upgrades.csv` with real costs and times for your town hall level.
-7. Run one cycle: `python -m clashbot --cycles 1`
+4. Do a dry run. It reads everything and logs its decisions, but never confirms an upgrade or attacks:
+   ```
+   python -m clashbot --dry-run --cycles 1
+   ```
+5. Run it: `python -m clashbot` (or `--cycles N`).
 
-## Roadmap
+The emulator window can sit behind other windows. ADB talks to the emulator directly, not to your screen or mouse.
 
-- [x] ADB control, template matching, digit reader, upgrade planner, state machine skeleton
-- [ ] Locate buildings and do the upgrade taps (YOLO or a saved base layout)
-- [ ] Label screenshots and train a YOLO model for collectors, storages and defenses
-- [ ] Smarter troop deployment around detected collectors
-- [ ] Imitation learning from recorded manual attacks
+## Files
+
+| Path | Role |
+|---|---|
+| `clashbot/bot.py` | The cycle, the upgrade and attack flows, and the scheduler |
+| `clashbot/strategy.py` | Upgrade priorities, Build-menu parsing, attack and loot rules |
+| `clashbot/screens.py` | Identifies which screen is showing (home, menus, battle, disconnect, exit dialog) |
+| `clashbot/ocr.py` | RapidOCR wrapper; storage-bar fill |
+| `clashbot/attack.py` | Troop bar cards and deploy points |
+| `clashbot/ui.py` | Screen coordinates for 1600x900 |
+| `clashbot/adb.py` | Screenshots, taps, pinch-zoom over ADB |
+| `templates/collect/` | Collect-bubble icons |
+| `debug/` | Screenshots the bot saves when something goes wrong, plus each attack's deploy and results |
 
 ## Tests
 
 ```
 pytest
 ```
+The tests run against real screenshots in `tests/fixtures/`.
