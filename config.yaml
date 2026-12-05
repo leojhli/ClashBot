@@ -53,7 +53,7 @@ achievements_check_hours: 12
 # where they help: Research Potion while the lab is busy, Builder Potion while every
 # builder is, Power and Hero Potions just before an attack. Books, hammers, runes, other
 # potions and anything at or under its cap are never used. "off" leaves every item alone.
-magic_items: off                 # "spare" once you okay it
+magic_items: spare
 magic_items_check_hours: 6
 
 # ---- Clan War / Clan War League -------------------------------------------------------
