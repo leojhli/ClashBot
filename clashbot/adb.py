@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess
+import time
 
 import cv2
 import numpy as np
@@ -22,15 +23,26 @@ class ADB:
         if self.serial and ":" in self.serial:
             subprocess.run([self.adb_path, "connect", self.serial], check=True, capture_output=True)
 
-    def screenshot(self) -> np.ndarray:
-        """Return the current screen as a BGR image."""
-        raw = subprocess.run(
-            self._cmd("exec-out", "screencap", "-p"), check=True, capture_output=True
-        ).stdout
-        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
-        if img is None:
-            raise RuntimeError("Failed to decode screenshot from ADB")
-        return img
+    def screenshot(self, tries: int = 4) -> np.ndarray:
+        """Return the current screen as a BGR image. The emulator now and then fails a
+        capture or sends a cut-off PNG; retry, reconnecting in between."""
+        for attempt in range(tries):
+            try:
+                raw = subprocess.run(
+                    self._cmd("exec-out", "screencap", "-p"), check=True, capture_output=True, timeout=20
+                ).stdout
+                img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+                if img is not None:
+                    return img
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if attempt == tries - 1:
+                    raise
+            time.sleep(2 * (attempt + 1))
+            try:
+                self.connect()
+            except subprocess.SubprocessError:
+                pass
+        raise RuntimeError("Failed to decode screenshot from ADB")
 
     def tap(self, x: int, y: int) -> None:
         subprocess.run(self._cmd("shell", "input", "tap", str(x), str(y)), check=True)

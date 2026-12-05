@@ -702,7 +702,10 @@ class Bot:
                 secs, why = self.cycle()
             except Exception:
                 log.exception("cycle failed")
-                self.dump("error")
+                try:
+                    self.dump("error")
+                except Exception:
+                    log.warning("could not save an error screenshot either")
                 secs, why = 120, "retry after error"
             done += 1
             if cycles is not None and done >= cycles:
