@@ -625,7 +625,7 @@ class Bot:
         status = self.home_status(img)
         if self.collect_resources(img, status.fill):
             status = self.home_status(self.screen())
-        if self.capital.loot_cart():
+        if self.capital.loot_cart(status.fill):
             status = self.home_status(self.screen())
         log.info("home: %s", status)
 

@@ -74,8 +74,14 @@ class ClanCapital:
         self.state["capital_next_at"] = time.time() + hours * 3600
 
     # ---- Loot Cart ----------------------------------------------------------------------
-    def loot_cart(self) -> bool:
-        """On the zoomed home screen, the Loot Cart shows a "Collect" label above it."""
+    def loot_cart(self, fill: dict[str, float]) -> bool:
+        """On the zoomed home screen, the Loot Cart shows a "Collect" label above it.
+        What doesn't fit stays in the cart (and its label stays up), so skip it while
+        every storage is full, and don't retry more than once an hour."""
+        if fill and all(v >= self.bot.full_at for v in fill.values()):
+            return False
+        if self.state.get("loot_cart_next_at", 0) > time.time():
+            return False
         m = self.lib.find(self.bot.screen(), "loot_cart")
         if m is None:
             return False
@@ -90,6 +96,7 @@ class ClanCapital:
             self.bot.clear_selection()
             return False
         self.bot.tap(line.center, wait=2)
+        self.state["loot_cart_next_at"] = time.time() + 3600
         log.info("collected the Loot Cart")
         self.bot.clear_selection()
         return True
@@ -186,7 +193,8 @@ class ClanCapital:
 
     # ---- contributions ------------------------------------------------------------------
     def capital_gold(self, img=None) -> int | None:
-        return parse_int(self.reader.read(self.bot.screen() if img is None else img, ui.CAPITAL_GOLD))
+        text = self.reader.read(self.bot.screen() if img is None else img, ui.CAPITAL_GOLD, scale=2)
+        return parse_int(re.sub(r"[oO]", "0", text))
 
     def contribute(self) -> None:
         gold = self.capital_gold()
