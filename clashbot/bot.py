@@ -5,12 +5,14 @@ One cycle:
   2. read resources, storage fill and free builders
   3. if a builder is free (or we don't know when one frees up), open the
      Build menu, read every option, and start the best affordable upgrade(s)
-  4. open Battle -> Find a Match to check the army and the star bonus timer
   4. if the lab is free, start the best research (Build menu -> lab tab)
   5. every few hours, spend ore on equipped hero equipment (Blacksmith tab)
-  6. open Battle -> Find a Match to check the army and the star bonus timer
-  7. attack if the army is ready and some storage has room for loot
-  8. sleep until the next builder or lab frees up or the next army check is due
+  6. visit the Builder Base when it's due (see builder_base.py)
+  7. if Clan War is on (opt-in), read the war screen (see war.py)
+  8. open Battle -> Find a Match to check the army and the star bonus timer
+  9. with the army ready: use a waiting war attack first, else farm if some
+     storage has room for loot
+ 10. sleep until the next builder or lab frees up or the next army check is due
 """
 from __future__ import annotations
 
@@ -45,6 +47,7 @@ from .strategy import (
     should_attack,
 )
 from .vision import TemplateLibrary
+from .war import ClanWar
 
 log = logging.getLogger("clashbot")
 
@@ -75,6 +78,7 @@ class Bot:
         self.state_path = Path(cfg.get("state_path", "data/state.json"))
         self.state = self._load_state()
         self.bb = BuilderBase(self)
+        self.war = ClanWar(self)
 
     # ---- basics ------------------------------------------------------------------
     def _load_state(self) -> dict:
@@ -169,6 +173,8 @@ class Bot:
                 self.wait()
             elif s is Screen.BB_BATTLE_MENU:
                 self.tap(ui.BB_ATTACK_CLOSE)
+            elif s is Screen.WAR:
+                self.tap(ui.WAR_RETURN_HOME, wait=3)
             elif s in (Screen.SCOUT, Screen.BATTLE):
                 # "End Battle" sits lower in the home village than "Surrender" in the Builder Base.
                 if not self._tap_text(("end battle", "surrender"), (0, 580, 300, 110)):
@@ -603,11 +609,17 @@ class Bot:
             self.go_home()
             self.zoom_home()
         status = self.home_status(self.screen())
+        war_waiting = self.war.check() if self.war.due() else False
 
         ready, star = self.open_army()
-        go, why = should_attack(ready, status.fill, self.full_at)
-        log.info("attack? %s (%s)", "yes" if go else "no", why)
-        attacked = self.farm(status, star == 0) if go else False
+        if war_waiting and ready:
+            log.info("attack? war attack first (army ready)")
+            self.go_home()
+            attacked = self.war.attack()
+        else:
+            go, why = should_attack(ready, status.fill, self.full_at)
+            log.info("attack? %s (%s)", "yes" if go else "no", why)
+            attacked = self.farm(status, star == 0) if go else False
         self.go_home()
 
         now = time.time()
@@ -617,6 +629,9 @@ class Bot:
             candidates.append((self.state["next_builder_free"] - now + 30, "next builder frees up"))
         if self.cfg.get("builder_base", True) and self.state.get("bb_next_at"):
             candidates.append((self.state["bb_next_at"] - now, "Builder Base visit"))
+        # A waiting war attack keeps war_next_at at 0; the army check then sets the pace.
+        if self.war.enabled() and self.state.get("war_next_at", 0) > now:
+            candidates.append((self.state["war_next_at"] - now, "Clan War check"))
         if self.state.get("lab_free_at"):
             candidates.append((self.state["lab_free_at"] - now + 30, "lab frees up"))
         if star and star > 0:

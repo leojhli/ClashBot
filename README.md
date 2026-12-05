@@ -12,9 +12,10 @@ A Clash of Clans automation experiment. It reads an Android emulator's screen wi
 4. **Laboratory:** when the lab is idle, opens the lab tab of the Build menu and starts the best affordable research: the troops and spells in `lab_focus` first, then whatever spends the fullest resource.
 5. **Hero equipment:** every few hours, opens the Blacksmith tab, reads your ore and spends it on equipped items: `equipment_focus` first, then other epics, then the cheapest commons. These upgrades are instant.
 6. **Builder Base** (every few hours, or when a BB builder or the Star Lab frees up): takes the boat over, collects gold, elixir and the gem mine, starts the Clock Tower's free boost (never the paid potion), upgrades and researches, then attacks while battles pay loot. Battles are two-stage. The Battle Machine goes in first just outside the base's red line, then the troops bunch up behind it. Then it takes the boat back.
-7. **Army and star bonus:** opens Battle → Find a Match and reads the army count and the star bonus timer.
-8. **Farms:** attacks only if the army is full and some storage has room. Each base is scored only on loot that would fit, and the bot keeps pressing Next until one is worth it.
-9. **Sleeps** until the next builder or the lab frees up, the star bonus resets, or the next army check (default 15 min), whichever comes first.
+7. **Clan War** (opt-in, `clan_war: true`): reads the war screen: the phase, time left and your attacks remaining. On battle day with an attack left, the war attack comes before farming. The bot finds your position in the lineup and steps through the enemy bases, reading how many stars your clan already has on each. It then attacks the base with the fewest stars taken at or below your position, mirror first, or the nearest one above if those are all three-starred. Works for regular wars and Clan War League. It never starts a war, signs up for the league or touches the lineup.
+8. **Army and star bonus:** opens Battle → Find a Match and reads the army count and the star bonus timer.
+9. **Farms:** attacks only if the army is full and some storage has room. Each base is scored only on loot that would fit, and the bot keeps pressing Next until one is worth it.
+10. **Sleeps** until the next builder or the lab frees up, the star bonus resets, a war phase ends, or the next army check (default 15 min), whichever comes first.
 
 ## Upgrade strategy
 
@@ -65,6 +66,7 @@ The emulator window can sit behind other windows. ADB talks to the emulator dire
 | `clashbot/ocr.py` | RapidOCR wrapper; storage-bar fill |
 | `clashbot/attack.py` | Troop bar cards and deploy points |
 | `clashbot/builder_base.py` | Builder Base: travel, collect, Clock Tower boost, upgrades, Star Lab, two-stage battles |
+| `clashbot/war.py` | Clan War and Clan War League: war status, lineup position, target choice, war attacks |
 | `clashbot/ui.py` | Screen coordinates for 1600x900 |
 | `clashbot/adb.py` | Screenshots, taps, pinch-zoom over ADB |
 | `templates/collect/`, `templates/bb/` | Collect-bubble icons (home village, Builder Base) |

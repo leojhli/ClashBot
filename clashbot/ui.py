@@ -116,3 +116,24 @@ BB_SIDES = [(1.0, 0.05), (-1.0, 0.05), (0.15, -1.0)]
 # Stage two (night) draws no red line; these are open ground on that smaller field.
 BB_FALLBACK_DROP = {1: [(1250, 430), (330, 430), (800, 110)], 2: [(1420, 420), (180, 420), (800, 80)]}
 BB_DAMAGE = (690, 355, 220, 80)            # results: "Total damage: 58%"
+
+# ---- Clan War --------------------------------------------------------------------
+# Home screen: the crossed-swords war button on the left (shows the war's timer),
+# and the account's name beside the level badge.
+WAR_BUTTON = (85, 580)
+PROFILE_NAME = (150, 68, 200, 38)
+# War map. Our clan's bases are on the left of the road, the enemy's on the right,
+# each with a "15. name" label above it; the map scrolls down the lineup.
+WAR_RETURN_LABEL = (30, 805, 145, 45)     # "Return Home" (top word), bottom-left
+WAR_RETURN_HOME = (100, 830)
+WAR_TIME = (735, 125, 140, 36)            # "19h 50m"
+WAR_PHASE = (700, 160, 200, 32)           # "Battle Day" / "Preparation Day"
+WAR_ATTACKS_LEFT = (783, 236, 36, 32)     # the digit under "Attacks remaining" (right of the sword)
+WAR_MAP_AREA = (0, 260, 1600, 480)        # between the header and the CWL day buttons
+# Popup after tapping an enemy base. Its arrows step through the enemy lineup in order.
+WAR_POPUP_TITLE = (560, 555, 480, 45)     # "1. Tritzer" in red
+WAR_POPUP_PREV = (405, 715)
+WAR_POPUP_NEXT = (1195, 715)
+WAR_POPUP_STARS = [(520, 740), (578, 740), (637, 740)]   # clan best attack (gold = earned)
+WAR_POPUP_BEST = (460, 675, 250, 35)      # "1. blacksun   90%"
+WAR_POPUP_BUTTONS = (820, 645, 300, 75)   # "Attack!" (moves with the popup's layout)

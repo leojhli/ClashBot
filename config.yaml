@@ -32,6 +32,14 @@ bb_no_loot_hours: 6              # after a battle that pays nothing, skip BB att
 bb_lab_focus: [night witch, battle machine, baby dragon, beta minion]   # your BB army, researched first
 bb_templates: templates/bb
 
+# ---- Clan War / Clan War League -------------------------------------------------------
+# War attacks count for the whole clan. The bot uses this account's attacks on battle day
+# (before farming), aiming at the enemy base with the fewest stars taken at or below its
+# own lineup position. It never starts wars, signs up for the league or changes the lineup.
+clan_war: true
+war_check_hours: 3               # when there's no war, look again this often
+# war_player_name: leo           # read from the home screen if not set
+
 # ---- farming ---------------------------------------------------------------------
 storage_full_at: 0.95            # a storage this full counts as full; its loot is ignored
 storage_capacity:                # total capacity, where the bar's colour can't be read reliably
