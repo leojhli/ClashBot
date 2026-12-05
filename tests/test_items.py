@@ -77,14 +77,19 @@ def test_battle_potion_not_twice_in_an_hour(reader):
     assert it.use_battle_potions() == []
 
 
-def test_confirm_button(reader):
-    im = img("item_confirm_research")
+@pytest.mark.parametrize("name", ["item_confirm_research", "item_confirm_power"])
+def test_confirm_button(reader, name):
+    it = items(reader)
+    im = img(name)
     assert "?" in reader.read(im, ui.ITEM_CONFIRM_TITLE)
-    assert confirm_spends_potion(im, reader.read(im, ui.ITEM_CONFIRM_LABEL))
+    assert confirm_spends_potion(im, it.confirm_label(im))
+
+
+@pytest.mark.parametrize("name", ["cc_request_gems", "magic_items", "item_research_potion", "home"])
+def test_confirm_button_never_elsewhere(reader, name):
     # Never the gem offer ("Request Now!" 22 gems), the bare panel or an item popup.
-    for name in ("cc_request_gems", "magic_items", "item_research_potion"):
-        other = img(name)
-        assert not confirm_spends_potion(other, reader.read(other, ui.ITEM_CONFIRM_LABEL)), name
+    im = img(name)
+    assert not confirm_spends_potion(im, items(reader).confirm_label(im))
 
 
 def test_count_at(reader):

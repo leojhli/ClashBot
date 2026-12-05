@@ -176,13 +176,17 @@ class MagicItems:
             log.warning("items: expected a confirm dialog for %s, saw %r", kind, title)
             self.bot.dump("item_confirm_unexpected", img)
             return False
-        if not confirm_spends_potion(img, self.reader.read(img, ui.ITEM_CONFIRM_LABEL)):
+        if not confirm_spends_potion(img, self.confirm_label(img)):
             log.warning("items: the %s confirm button isn't the blue one-potion button; leaving it", kind)
             self.bot.dump("item_confirm_unexpected", img)
             return False
         x, y, w, h = ui.ITEM_CONFIRM_BUTTON
         self.bot.tap((x + w // 2, y + h // 2), wait=2.5)
         return True
+
+    def confirm_label(self, img) -> str:
+        """The text on the confirm button. (Recognition alone sometimes misses a lone "1".)"""
+        return " ".join(ln.text for ln in self.reader.lines(img, ui.ITEM_CONFIRM_LABEL))
 
     def _count_at(self, img, pos: tuple[int, int]) -> tuple[int, int] | None:
         """The count under the item that was tapped at `pos`."""
