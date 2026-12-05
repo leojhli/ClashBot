@@ -18,6 +18,7 @@ class Screen(Enum):
     BATTLE_MENU = auto()
     BB_BATTLE_MENU = auto()   # Builder Base "Start Attack" popup
     WAR = auto()              # Clan War / Clan War League map
+    CAPITAL = auto()          # Clan Capital overview or a district
     ARMY = auto()
     SCOUT = auto()
     BATTLE = auto()
@@ -36,6 +37,9 @@ CHECKS: list[tuple[Screen, tuple[int, int, int, int], tuple[str, ...]]] = [
     (Screen.SCOUT, ui.NEXT_LABEL, ("next",)),
     # "Battle starts in" is the Builder Base's prep countdown before each stage.
     (Screen.BATTLE, ui.BATTLE_TIMER_LABEL, ("battle ends", "ends in", "battle starts", "starts in")),
+    # The Capital overview also has "Return Home" where the war map does: check it first.
+    (Screen.CAPITAL, ui.CAPITAL_TITLE, ("clan capital",)),
+    (Screen.CAPITAL, ui.CAPITAL_MAP_LABEL, ("map",)),
     # The war map's "Attacks remaining" sits just under the BB "Start Attack" title box.
     (Screen.WAR, ui.WAR_RETURN_LABEL, ("return",)),
     (Screen.BATTLE_MENU, ui.BATTLE_MENU_LABEL, ("find a match", "match")),

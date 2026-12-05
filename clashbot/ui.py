@@ -137,3 +137,31 @@ WAR_POPUP_NEXT = (1195, 715)
 WAR_POPUP_STARS = [(520, 740), (578, 740), (637, 740)]   # clan best attack (gold = earned)
 WAR_POPUP_BEST = (460, 675, 250, 35)      # "1. blacksun   90%"
 WAR_POPUP_BUTTONS = (820, 645, 300, 75)   # "Attack!" (moves with the popup's layout)
+
+# ---- Clan Capital ------------------------------------------------------------------
+# Home village, fully zoomed out: the airship to the Capital and the Forge beside it
+# (found by template, templates/capital/). The airship is dragged to AIRSHIP_SPOT first.
+AIRSHIP_SPOT = (700, 420)
+FORGE_FROM_AIRSHIP = (110, 65)
+FORGE_TITLE = (640, 100, 320, 50)
+FORGE_SLOTS = (140, 230, 1340, 390)       # slot cards: timers, "Craft", "Collect"
+FORGE_CLOSE = (1450, 125)
+# Buttons under a selected building ("Info", "Upgrade", the Loot Cart's "Collect").
+SELECTED_BUTTONS = (300, 700, 1000, 160)
+# The Loot Cart is found by its "Collect" label (templates/capital/loot_cart.png);
+# the cart itself sits just below the label.
+LOOT_CART_BELOW_LABEL = 38
+# Capital overview (district map) and district views.
+CAPITAL_TITLE = (690, 35, 260, 50)        # "Clan Capital"
+CAPITAL_GOLD = (1380, 32, 130, 38)
+CAPITAL_DISTRICTS = (250, 260, 1150, 560) # district names on the overview
+CAPITAL_START_RAID = (1495, 805)
+RAID_DIALOG = (430, 310, 740, 380)        # "Raid Weekend ... Ask a Leader ... ends in: 2d 2h"
+RAID_DIALOG_CLOSE = (1212, 355)
+CAPITAL_MAP_LABEL = (55, 812, 120, 45)    # "Map" (in a district; back to the overview)
+CAPITAL_MAP_BUTTON = (100, 800)           # also where "Return Home" sits on the overview
+DISTRICT_AREA = (150, 90, 1300, 690)      # where upgrade progress bars can be
+BAR_TO_BUILDING = (35, 25)                # from a bar's top-left (its icon) to the building under it
+CONTRIBUTE_PROGRESS = (330, 780, 710, 40) # "19 418 / 24000" in the upgrade popup
+CONTRIBUTE_BUTTON = (1070, 750, 250, 100) # "Contribute <all your Capital Gold>"
+CAPITAL_POPUP_CLOSE = (1313, 50)

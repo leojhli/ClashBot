@@ -125,21 +125,7 @@ class BuilderBase:
         return moves
 
     def find_boat(self, name: str):
-        """The boat on screen. If the camera was moved away (the Build menu pans to
-        whatever building it shows, and the map scrolls out into the scenery),
-        walk the camera in a spiral until the boat shows up."""
-        m = self.boats.find(self.bot.screen(), name)
-        for dx, dy in self.spiral():
-            if m is not None and not any(
-                x <= m.x < x + w and y <= m.y < y + h for x, y, w, h in ui.HOME_UI_MASKS
-            ):
-                return m
-            # Drag the map; the drag starts mid-screen, clear of the buttons.
-            # Slow, so the map doesn't keep sliding after the finger lifts.
-            self.bot.adb.swipe(800 - dx // 2, 450 - dy // 2, 800 + dx // 2, 450 + dy // 2, 1200)
-            self.bot.wait(0.8)
-            m = self.boats.find(self.bot.screen(), name)
-        return None
+        return self.bot.find_scrolling(self.boats, name)
 
     def travel_to_bb(self) -> bool:
         if not self.bot.go_home():

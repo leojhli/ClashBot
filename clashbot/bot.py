@@ -1,13 +1,13 @@
 """The bot: read the game, decide, act, then sleep until the next thing is due.
 
 One cycle:
-  1. go to the home screen, zoom out, collect resource bubbles
+  1. go to the home screen, zoom out, collect resource bubbles and the Loot Cart
   2. read resources, storage fill and free builders
   3. if a builder is free (or we don't know when one frees up), open the
      Build menu, read every option, and start the best affordable upgrade(s)
   4. if the lab is free, start the best research (Build menu -> lab tab)
   5. every few hours, spend ore on equipped hero equipment (Blacksmith tab)
-  6. visit the Builder Base when it's due (see builder_base.py)
+  6. visit the Builder Base and the Clan Capital when due (builder_base.py, capital.py)
   7. if Clan War is on (opt-in), read the war screen (see war.py)
   8. open Battle -> Find a Match to check the army and the star bonus timer
   9. with the army ready: use a waiting war attack first, else farm if some
@@ -29,6 +29,7 @@ import numpy as np
 from . import ui
 from .adb import ADB
 from .builder_base import BuilderBase
+from .capital import ClanCapital
 from .attack import Card, classify_cards, edge_points, find_cards, parse_count, path_points
 from .ocr import TextReader, bar_fill, parse_duration, parse_int
 from .screens import Screen, identify, in_builder_base
@@ -79,6 +80,7 @@ class Bot:
         self.state = self._load_state()
         self.bb = BuilderBase(self)
         self.war = ClanWar(self)
+        self.capital = ClanCapital(self)
 
     # ---- basics ------------------------------------------------------------------
     def _load_state(self) -> dict:
@@ -150,6 +152,24 @@ class Bot:
             self.adb.swipe(800 - dx // 2, 450 - dy // 2, 800 + dx // 2, 450 + dy // 2, 1200)
             self.wait(1)
 
+    def find_scrolling(self, lib, name: str):
+        """A template on the map. If the camera was moved away (the Build menu pans to
+        whatever building it shows, and the map scrolls out into the scenery), walk the
+        camera in a spiral until it shows up. Matches under the HUD don't count."""
+        def visible(m):
+            return m is not None and not any(
+                x <= m.x < x + w and y <= m.y < y + h for x, y, w, h in ui.HOME_UI_MASKS)
+        m = lib.find(self.screen(), name)
+        for dx, dy in BuilderBase.spiral():
+            if visible(m):
+                return m
+            # Drag the map; the drag starts mid-screen, clear of the buttons.
+            # Slow, so the map doesn't keep sliding after the finger lifts.
+            self.adb.swipe(800 - dx // 2, 450 - dy // 2, 800 + dx // 2, 450 + dy // 2, 1200)
+            self.wait(0.8)
+            m = lib.find(self.screen(), name)
+        return m if visible(m) else None
+
     # ---- getting home --------------------------------------------------------------
     def go_home(self, attempts: int = 6) -> bool:
         for _ in range(attempts):
@@ -164,6 +184,8 @@ class Bot:
                 self.reconnect(img)
             elif s is Screen.UPGRADE_POPUP:
                 self.tap(ui.UPGRADE_CLOSE)
+                if self.where() is Screen.UPGRADE_POPUP:   # Clan Capital popups close further left
+                    self.tap(ui.CAPITAL_POPUP_CLOSE)
             elif s is Screen.BUILD_MENU:
                 self.tap(ui.BUILD_MENU_CLOSE)
             elif s is Screen.ARMY:
@@ -175,12 +197,19 @@ class Bot:
                 self.tap(ui.BB_ATTACK_CLOSE)
             elif s is Screen.WAR:
                 self.tap(ui.WAR_RETURN_HOME, wait=3)
+            elif s is Screen.CAPITAL:
+                self.tap(ui.CAPITAL_MAP_BUTTON, wait=4)   # district -> overview -> home
             elif s in (Screen.SCOUT, Screen.BATTLE):
                 # "End Battle" sits lower in the home village than "Surrender" in the Builder Base.
                 if not self._tap_text(("end battle", "surrender"), (0, 580, 300, 110)):
                     self.tap(ui.END_BATTLE)
                 self._tap_text(("okay", "surrender", "return home"))
             else:
+                # Often just a loading screen (flying home from the Capital, a boat trip):
+                # give it a moment before pressing anything.
+                self.wait(3)
+                if self.where() is not Screen.UNKNOWN:
+                    continue
                 if not self._tap_text(("return home", "okay", "close", "reload", "try again")):
                     self.adb.back()
                     self.wait()
@@ -596,6 +625,8 @@ class Bot:
         status = self.home_status(img)
         if self.collect_resources(img, status.fill):
             status = self.home_status(self.screen())
+        if self.capital.loot_cart():
+            status = self.home_status(self.screen())
         log.info("home: %s", status)
 
         builder_due = self.state.get("next_builder_free")
@@ -607,6 +638,9 @@ class Bot:
         if self.bb.due():
             self.bb.visit()
             self.go_home()
+            self.zoom_home()
+        if self.capital.due():
+            self.capital.visit()
             self.zoom_home()
         status = self.home_status(self.screen())
         war_waiting = self.war.check() if self.war.due() else False
@@ -632,6 +666,8 @@ class Bot:
         # A waiting war attack keeps war_next_at at 0; the army check then sets the pace.
         if self.war.enabled() and self.state.get("war_next_at", 0) > now:
             candidates.append((self.state["war_next_at"] - now, "Clan War check"))
+        if self.cfg.get("clan_capital", True) and self.state.get("capital_next_at"):
+            candidates.append((self.state["capital_next_at"] - now, "Clan Capital visit"))
         if self.state.get("lab_free_at"):
             candidates.append((self.state["lab_free_at"] - now + 30, "lab frees up"))
         if star and star > 0:
