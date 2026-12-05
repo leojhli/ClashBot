@@ -532,12 +532,7 @@ class Bot:
                 log.warning("search screen did not appear")
                 self.go_home()
                 return False
-            img = self.screen()
-            loot = {
-                "gold": self.reader.read_int(img, ui.LOOT_GOLD) or 0,
-                "elixir": self.reader.read_int(img, ui.LOOT_ELIXIR) or 0,
-                "dark": self.reader.read_int(img, ui.LOOT_DARK) or 0,
-            }
+            loot = self.read_loot()
             value = loot_value(loot, status.fill, self.full_at, self.cfg.get("dark_weight", 60))
             log.info("base %d: gold %s elixir %s dark %s -> usable value %s (need %s)", i + 1,
                      f"{loot['gold']:,}", f"{loot['elixir']:,}", f"{loot['dark']:,}", f"{value:,}", f"{threshold:,}")
@@ -547,6 +542,23 @@ class Bot:
         log.info("no base good enough after %d searches", self.cfg.get("max_nexts", 40))
         self.go_home()
         return False
+
+    def read_loot(self, tries: int = 4) -> dict[str, int]:
+        """The enemy's available loot. The scout screen shows up a moment before its loot
+        numbers do; a read of all zeros is usually that, so look again before moving on."""
+        loot = {}
+        for attempt in range(tries):
+            img = self.screen()
+            loot = {
+                "gold": self.reader.read_int(img, ui.LOOT_GOLD) or 0,
+                "elixir": self.reader.read_int(img, ui.LOOT_ELIXIR) or 0,
+                "dark": self.reader.read_int(img, ui.LOOT_DARK) or 0,
+            }
+            if any(loot.values()):
+                break
+            if attempt < tries - 1:
+                self.wait(0.8)
+        return loot
 
     def attack(self) -> bool:
         self.zoom_out()
