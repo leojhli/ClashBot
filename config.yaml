@@ -49,6 +49,13 @@ cc_request_retry_minutes: 30
 achievements: true
 achievements_check_hours: 12
 
+# Magic items: "spare" uses only items held over their cap (7/5 -> 2 spare), and only
+# where they help: Research Potion while the lab is busy, Builder Potion while every
+# builder is, Power and Hero Potions just before an attack. Books, hammers, runes, other
+# potions and anything at or under its cap are never used. "off" leaves every item alone.
+magic_items: off                 # "spare" once you okay it
+magic_items_check_hours: 6
+
 # ---- Clan War / Clan War League -------------------------------------------------------
 # War attacks count for the whole clan. The bot uses this account's attacks on battle day
 # (before farming), aiming at the enemy base with the fewest stars taken at or below its

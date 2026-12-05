@@ -184,3 +184,13 @@ PROFILE_TABS = {"home village": (390, 160), "builder base": (800, 160), "clan ca
 PROFILE_TAB_LABELS = (180, 125, 1240, 70)
 PROFILE_LIST = (180, 205, 1250, 650)      # achievement rows ("Claim Reward" when one is done)
 PROFILE_CLOSE = (1398, 72)
+
+# ---- Magic Items (the briefcase on the home screen) ------------------------------------
+ITEMS_OPEN = (1330, 835)
+ITEMS_TITLE = (470, 90, 220, 50)          # "Magic Items" tab
+ITEMS_GRID = (90, 250, 1440, 530)         # item counts: "7/5" (over the cap = spare)
+ITEM_ABOVE_COUNT = 45                     # from a count's top edge up to the item to tap
+ITEMS_CLOSE = (1512, 112)
+ITEM_TITLE = (500, 70, 600, 60)           # the item popup: "Research Potion"
+ITEM_BUTTONS = (340, 670, 920, 130)       # "Sell" (never) and "Use"
+ITEM_CLOSE = (1237, 105)

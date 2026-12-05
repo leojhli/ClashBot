@@ -14,11 +14,12 @@ A Clash of Clans automation experiment. It reads an Android emulator's screen wi
 6. **Builder Base** (every few hours, or when a BB builder or the Star Lab frees up): takes the boat over, collects gold, elixir and the gem mine, starts the Clock Tower's free boost (never the paid potion), upgrades and researches, then attacks while battles pay loot. Battles are two-stage. The Battle Machine goes in first just outside the base's red line, then the troops bunch up behind it. Then it takes the boat back.
 7. **Clan Capital** (every 12 hours): finds the airship and the Forge next to it, and collects finished Capital Gold. It never uses the Craft slots, which tie up a builder for days. Then it flies to the Capital and checks Raid Weekend. Only a leader, co-leader or elder can sign the clan up, and raid attacks themselves aren't automated yet. It contributes Capital Gold to upgrades already in progress in the districts, found by their yellow progress bars. It never starts a new upgrade, since clans usually pick those together.
 8. **Achievements** (every 12 hours): opens your profile and walks the achievement lists of the home village, Builder Base and Clan Capital, claiming any finished reward (gems and XP).
-9. **Clan War** (opt-in, `clan_war: true`): reads the war screen: the phase, time left and your attacks remaining. On battle day with an attack left, the war attack comes before farming. The bot finds your position in the lineup and steps through the enemy bases, reading how many stars your clan already has on each. It then attacks the base with the fewest stars taken at or below your position, mirror first, or the nearest one above if those are all three-starred. Works for regular wars and Clan War League. It never starts a war, signs up for the league or touches the lineup.
-10. **Army and star bonus:** opens Battle → Find a Match and reads the army count and the star bonus timer.
-11. **Farms:** attacks only if the army is full and some storage has room. Each base is scored only on loot that would fit, and the bot keeps pressing Next until one is worth it.
-12. **Clan Castle request:** opens clan chat and sends a troop request whenever it's off cooldown. It sends the troops, spells and message saved in your in-game request. On cooldown the button offers a gem skip ("Request Now!"); the bot never taps it then, and closes that offer if it ever appears.
-13. **Sleeps** until the next builder or the lab frees up, the star bonus resets, a war phase ends, the troop request is off cooldown, or the next army check (default 15 min), whichever comes first.
+9. **Spare magic items** (`magic_items: spare`, every 6 hours): uses only items held over their cap (7/5 means 2 spare), and only where they help. That means a Research Potion while the lab is busy, a Builder Potion while every builder is busy, and Power and Hero Potions just before an attack. Books, hammers, runes, other potions and anything at or under its cap are never used.
+10. **Clan War** (opt-in, `clan_war: true`): reads the war screen: the phase, time left and your attacks remaining. On battle day with an attack left, the war attack comes before farming. The bot finds your position in the lineup and steps through the enemy bases, reading how many stars your clan already has on each. It then attacks the base with the fewest stars taken at or below your position, mirror first, or the nearest one above if those are all three-starred. Works for regular wars and Clan War League. It never starts a war, signs up for the league or touches the lineup.
+11. **Army and star bonus:** opens Battle → Find a Match and reads the army count and the star bonus timer.
+12. **Farms:** attacks only if the army is full and some storage has room. Each base is scored only on loot that would fit, and the bot keeps pressing Next until one is worth it.
+13. **Clan Castle request:** opens clan chat and sends a troop request whenever it's off cooldown. It sends the troops, spells and message saved in your in-game request. On cooldown the button offers a gem skip ("Request Now!"); the bot never taps it then, and closes that offer if it ever appears.
+14. **Sleeps** until the next builder or the lab frees up, the star bonus resets, a war phase ends, the troop request is off cooldown, or the next army check (default 15 min), whichever comes first.
 
 ## Upgrade strategy
 
@@ -71,6 +72,7 @@ The emulator window can sit behind other windows. ADB talks to the emulator dire
 | `clashbot/builder_base.py` | Builder Base: travel, collect, Clock Tower boost, upgrades, Star Lab, two-stage battles |
 | `clashbot/capital.py` | Clan Capital: Forge, Raid Weekend status, Capital Gold contributions; the Loot Cart |
 | `clashbot/clan_castle.py` | Clan Castle troop requests from clan chat |
+| `clashbot/items.py` | Uses spare magic items (over their cap) where they help |
 | `clashbot/rewards.py` | Claims finished achievement rewards from the profile |
 | `clashbot/war.py` | Clan War and Clan War League: war status, lineup position, target choice, war attacks |
 | `clashbot/ui.py` | Screen coordinates for 1600x900 |

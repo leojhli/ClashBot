@@ -8,7 +8,8 @@ One cycle:
   4. if the lab is free, start the best research (Build menu -> lab tab)
   5. every few hours, spend ore on equipped hero equipment (Blacksmith tab)
   6. visit the Builder Base and the Clan Capital when due (builder_base.py, capital.py)
-  7. every 12h, claim finished achievement rewards from the profile (rewards.py)
+  7. every 12h, claim finished achievement rewards from the profile (rewards.py);
+     every 6h, use spare magic items (over their cap) where they help (items.py)
   8. if Clan War is on (opt-in), read the war screen (see war.py)
   9. open Battle -> Find a Match to check the army and the star bonus timer
  10. with the army ready: use a waiting war attack first, else farm if some
@@ -52,6 +53,7 @@ from .strategy import (
     should_attack,
 )
 from .vision import TemplateLibrary
+from .items import MagicItems
 from .rewards import Achievements
 from .war import ClanWar
 
@@ -88,6 +90,7 @@ class Bot:
         self.capital = ClanCapital(self)
         self.clan = ClanCastle(self)
         self.achievements = Achievements(self)
+        self.items = MagicItems(self)
 
     # ---- basics ------------------------------------------------------------------
     def _load_state(self) -> dict:
@@ -651,10 +654,18 @@ class Bot:
             self.zoom_home()
         if self.achievements.due():
             self.achievements.visit()
+        if self.items.due():
+            self.items.visit()
         status = self.home_status(self.screen())
         war_waiting = self.war.check() if self.war.due() else False
 
         ready, star = self.open_army()
+        if ready and self.state.get("spare_battle_potions") and (
+                war_waiting or should_attack(ready, status.fill, self.full_at)[0]):
+            # A spare Power/Hero Potion lasts an hour: drink it just before attacking.
+            self.go_home()
+            self.items.use_battle_potions()
+            ready, star = self.open_army()
         if war_waiting and ready:
             log.info("attack? war attack first (army ready)")
             self.go_home()
