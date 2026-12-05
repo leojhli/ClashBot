@@ -17,6 +17,9 @@ from __future__ import annotations
 import logging
 import re
 import time
+
+import cv2
+import numpy as np
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING
 
@@ -52,6 +55,14 @@ def item_kind(title: str) -> str | None:
         if r > score:
             best, score = name, r
     return best if score >= 0.75 and best in USEFUL else None
+
+
+def confirm_spends_potion(img, label: str) -> bool:
+    """The confirm dialog's button: blue, reading "1" (one potion)."""
+    x, y, w, h = ui.ITEM_CONFIRM_BUTTON
+    hsv = cv2.cvtColor(img[y : y + h, x : x + w], cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    hue, sat = np.median(hsv[:, 0]), np.median(hsv[:, 1])
+    return 95 <= hue <= 115 and sat > 100 and label.strip() in ("1", "l", "I", "|")
 
 
 class MagicItems:
@@ -137,16 +148,55 @@ class MagicItems:
                 self._close_popup()
                 continue
             self.bot.tap(use.center, wait=2.5)
+            if not self._confirm(kind):
+                self._close_dialogs()
+                continue
+            after = self._count_at(self.bot.screen(), pos)
+            if after is None or after[0] >= after[1] + spare:
+                log.warning("items: the %s count didn't drop (%s); not counting it as used", kind, after)
+                self.bot.dump(f"item_not_used_{kind.replace(' ', '_')}")
+                self._close_dialogs()
+                continue
             used.append(kind)
             if kind in BATTLE:
                 self.state["battle_potion_until"] = time.time() + 3600
             if kind in battle_spare and spare == 1:
                 battle_spare.remove(kind)
-            log.info("items: used a spare %s", kind)
-            self.bot.dump(f"item_used_{kind.replace(' ', '_')}")
-            self._close_popup()
+            log.info("items: used a spare %s (now %s/%s)", kind, *after)
         self.state["spare_battle_potions"] = battle_spare
         return used
+
+    def _confirm(self, kind: str) -> bool:
+        """Use opens a "Speed Up Research?" / "Boost ...?" dialog whose blue button
+        spends one potion ("1" and the potion's picture). Gem prices are on green
+        buttons; anything that isn't a blue "1" is closed, never pressed."""
+        img = self.bot.screen()
+        title = self.reader.read(img, ui.ITEM_CONFIRM_TITLE)
+        if "?" not in title and not re.search(r"speed|boost", title, re.I):
+            log.warning("items: expected a confirm dialog for %s, saw %r", kind, title)
+            self.bot.dump("item_confirm_unexpected", img)
+            return False
+        if not confirm_spends_potion(img, self.reader.read(img, ui.ITEM_CONFIRM_LABEL)):
+            log.warning("items: the %s confirm button isn't the blue one-potion button; leaving it", kind)
+            self.bot.dump("item_confirm_unexpected", img)
+            return False
+        x, y, w, h = ui.ITEM_CONFIRM_BUTTON
+        self.bot.tap((x + w // 2, y + h // 2), wait=2.5)
+        return True
+
+    def _count_at(self, img, pos: tuple[int, int]) -> tuple[int, int] | None:
+        """The count under the item that was tapped at `pos`."""
+        for ln in self.reader.lines(img, ui.ITEMS_GRID):
+            c = parse_count(ln.text)
+            if c and abs(ln.center[0] - pos[0]) < 60 and abs(ln.y - ui.ITEM_ABOVE_COUNT - pos[1]) < 30:
+                return c
+        return None
+
+    def _close_dialogs(self) -> None:
+        img = self.bot.screen()
+        if "?" in self.reader.read(img, ui.ITEM_CONFIRM_TITLE):
+            self.bot.tap(ui.ITEM_CONFIRM_CLOSE, wait=1.5)
+        self._close_popup()
 
     def _use_button(self, img):
         for ln in self.reader.lines(img, ui.ITEM_BUTTONS):
@@ -165,9 +215,12 @@ class MagicItems:
             self.bot.tap(ui.ITEM_CLOSE, wait=1.5)
 
     def _close(self) -> None:
-        self._close_popup()
-        img = self.bot.screen()
-        if "magic" in self.reader.read(img, ui.ITEMS_TITLE).lower():
+        self._close_dialogs()
+        for _ in range(3):
+            if "magic" not in self.reader.read(self.bot.screen(), ui.ITEMS_TITLE).lower():
+                break
             self.bot.tap(ui.ITEMS_CLOSE, wait=1.5)
+        else:
+            log.warning("items: the Magic Items panel would not close")
         if self.bot.where() is not Screen.HOME:
             self.bot.go_home()

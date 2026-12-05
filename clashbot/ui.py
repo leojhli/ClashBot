@@ -194,3 +194,7 @@ ITEMS_CLOSE = (1512, 112)
 ITEM_TITLE = (500, 70, 600, 60)           # the item popup: "Research Potion"
 ITEM_BUTTONS = (340, 670, 920, 130)       # "Sell" (never) and "Use"
 ITEM_CLOSE = (1237, 105)
+ITEM_CONFIRM_TITLE = (420, 235, 660, 65)  # "Speed Up Research?" after Use
+ITEM_CONFIRM_BUTTON = (655, 505, 280, 120)  # blue: "1" + the potion (spends one potion)
+ITEM_CONFIRM_LABEL = (690, 510, 180, 110) # the "1" on that button
+ITEM_CONFIRM_CLOSE = (1126, 272)

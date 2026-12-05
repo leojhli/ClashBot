@@ -7,7 +7,7 @@ import cv2
 import pytest
 
 from clashbot import ui
-from clashbot.items import MagicItems, item_kind, parse_count
+from clashbot.items import MagicItems, confirm_spends_potion, item_kind, parse_count
 from clashbot.ocr import TextReader
 
 FIX = Path(__file__).parent / "fixtures"
@@ -75,3 +75,19 @@ def test_wanted(reader):
 def test_battle_potion_not_twice_in_an_hour(reader):
     it = items(reader, spare_battle_potions=["power potion"], battle_potion_until=time.time() + 1800)
     assert it.use_battle_potions() == []
+
+
+def test_confirm_button(reader):
+    im = img("item_confirm_research")
+    assert "?" in reader.read(im, ui.ITEM_CONFIRM_TITLE)
+    assert confirm_spends_potion(im, reader.read(im, ui.ITEM_CONFIRM_LABEL))
+    # Never the gem offer ("Request Now!" 22 gems), the bare panel or an item popup.
+    for name in ("cc_request_gems", "magic_items", "item_research_potion"):
+        other = img(name)
+        assert not confirm_spends_potion(other, reader.read(other, ui.ITEM_CONFIRM_LABEL)), name
+
+
+def test_count_at(reader):
+    it = items(reader)
+    assert it._count_at(img("magic_items"), (1005, 340)) == (6, 5)
+    assert it._count_at(img("magic_items"), (205, 340)) == (7, 5)
