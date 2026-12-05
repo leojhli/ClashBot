@@ -165,3 +165,22 @@ BAR_TO_BUILDING = (35, 25)                # from a bar's top-left (its icon) to 
 CONTRIBUTE_PROGRESS = (330, 780, 710, 40) # "19 418 / 24000" in the upgrade popup
 CONTRIBUTE_BUTTON = (1070, 750, 250, 100) # "Contribute <all your Capital Gold>"
 CAPITAL_POPUP_CLOSE = (1313, 50)
+
+# ---- Clan chat: Clan Castle requests -----------------------------------------------
+CHAT_OPEN = (85, 450)                     # the chat button on the home screen
+CHAT_CLOSE = (655, 405)                   # the orange "<" tab on the open chat panel
+CHAT_INPUT = (20, 825, 280, 55)           # "Clan Message..." (the chat panel is open)
+CHAT_REQUEST = (548, 852)                 # castle button: "+" when ready (templates/clan/)
+CHAT_REQUEST_TIMER = (535, 838, 70, 40)   # "10m" on the castle button while on cooldown
+REQUEST_TITLE = (500, 70, 600, 55)        # "Request Reinforcements"
+REQUEST_BUTTONS = (480, 560, 650, 130)    # "Cancel", "Send"
+REQUEST_CANCEL = (620, 622)
+GEM_OFFER_TITLE = (560, 235, 480, 80)     # "Request Now!" (skip the cooldown for gems: never)
+GEM_OFFER_CLOSE = (1126, 272)
+
+# ---- Profile: achievements -----------------------------------------------------------
+PROFILE_OPEN = (85, 95)
+PROFILE_TABS = {"home village": (390, 160), "builder base": (800, 160), "clan capital": (1210, 160)}
+PROFILE_TAB_LABELS = (180, 125, 1240, 70)
+PROFILE_LIST = (180, 205, 1250, 650)      # achievement rows ("Claim Reward" when one is done)
+PROFILE_CLOSE = (1398, 72)

@@ -8,11 +8,14 @@ One cycle:
   4. if the lab is free, start the best research (Build menu -> lab tab)
   5. every few hours, spend ore on equipped hero equipment (Blacksmith tab)
   6. visit the Builder Base and the Clan Capital when due (builder_base.py, capital.py)
-  7. if Clan War is on (opt-in), read the war screen (see war.py)
-  8. open Battle -> Find a Match to check the army and the star bonus timer
-  9. with the army ready: use a waiting war attack first, else farm if some
+  7. every 12h, claim finished achievement rewards from the profile (rewards.py)
+  8. if Clan War is on (opt-in), read the war screen (see war.py)
+  9. open Battle -> Find a Match to check the army and the star bonus timer
+ 10. with the army ready: use a waiting war attack first, else farm if some
      storage has room for loot
- 10. sleep until the next builder or lab frees up or the next army check is due
+ 11. request Clan Castle troops from clan chat when the request is off cooldown
+     (clan_castle.py)
+ 12. sleep until the next builder or lab frees up or the next army check is due
 """
 from __future__ import annotations
 
@@ -30,6 +33,7 @@ from . import ui
 from .adb import ADB
 from .builder_base import BuilderBase
 from .capital import ClanCapital
+from .clan_castle import ClanCastle
 from .attack import Card, classify_cards, edge_points, find_cards, parse_count, path_points
 from .ocr import TextReader, bar_fill, parse_duration, parse_int
 from .screens import Screen, identify, in_builder_base
@@ -48,6 +52,7 @@ from .strategy import (
     should_attack,
 )
 from .vision import TemplateLibrary
+from .rewards import Achievements
 from .war import ClanWar
 
 log = logging.getLogger("clashbot")
@@ -81,6 +86,8 @@ class Bot:
         self.bb = BuilderBase(self)
         self.war = ClanWar(self)
         self.capital = ClanCapital(self)
+        self.clan = ClanCastle(self)
+        self.achievements = Achievements(self)
 
     # ---- basics ------------------------------------------------------------------
     def _load_state(self) -> dict:
@@ -642,6 +649,8 @@ class Bot:
         if self.capital.due():
             self.capital.visit()
             self.zoom_home()
+        if self.achievements.due():
+            self.achievements.visit()
         status = self.home_status(self.screen())
         war_waiting = self.war.check() if self.war.due() else False
 
@@ -655,6 +664,9 @@ class Bot:
             log.info("attack? %s (%s)", "yes" if go else "no", why)
             attacked = self.farm(status, star == 0) if go else False
         self.go_home()
+        if self.clan.due():
+            self.clan.request()
+            self.go_home()
 
         now = time.time()
         army_every = self.cfg.get("army_check_minutes", 15) * 60
@@ -668,6 +680,8 @@ class Bot:
             candidates.append((self.state["war_next_at"] - now, "Clan War check"))
         if self.cfg.get("clan_capital", True) and self.state.get("capital_next_at"):
             candidates.append((self.state["capital_next_at"] - now, "Clan Capital visit"))
+        if self.cfg.get("clan_castle_request", True) and self.state.get("cc_request_next_at"):
+            candidates.append((self.state["cc_request_next_at"] - now, "Clan Castle request"))
         if self.state.get("lab_free_at"):
             candidates.append((self.state["lab_free_at"] - now + 30, "lab frees up"))
         if star and star > 0:

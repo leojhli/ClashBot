@@ -40,6 +40,15 @@ clan_capital: true
 capital_check_hours: 12
 capital_min_contribution: 1      # contribute once you have at least this much Capital Gold
 
+# Clan Castle: request troops from clan chat whenever the request is off cooldown.
+# It sends the troops, spells and message saved in your request in the game.
+clan_castle_request: true
+cc_request_retry_minutes: 30
+
+# Achievements: claim finished achievement rewards (gems, XP) from the profile.
+achievements: true
+achievements_check_hours: 12
+
 # ---- Clan War / Clan War League -------------------------------------------------------
 # War attacks count for the whole clan. The bot uses this account's attacks on battle day
 # (before farming), aiming at the enemy base with the fewest stars taken at or below its
