@@ -42,6 +42,7 @@ STAR_BONUS_NEXT = (296, 850, 200, 34)   # battle menu: "Next in: 12h 3m"
 BUILD_PANEL = (1170, 60, 430, 740)      # build menu list
 UPGRADE_TITLE = (400, 40, 800, 50)      # "Upgrade Barbarian King to Level 42?"
 UPGRADE_COST = (1035, 775, 170, 45)     # cost on the Confirm button
+POPUP_BUTTON_ROW = (560, 730, 900, 110) # bottom row of any upgrade popup, where Confirm shows the cost
 DAMAGE = (1500, 655, 85, 40)            # battle: "Overall Damage" percent
 
 # Labels used to tell which screen is showing.
@@ -73,6 +74,11 @@ MAP_LEFT = (183, 410)
 MAP_TOP = (790, 72)
 MAP_CENTER = (790, 410)
 
+# Where the middle of the base's walls should sit when fully zoomed out, so that
+# zooming in 3x leaves the base centred (walls' middle at about (813, 424)).
+VILLAGE_CENTER_OUT = (804, 441)
+VILLAGE_CENTER = (813, 424)        # and after zooming in
+
 # Home screen areas covered by UI, where collect-bubble matches are ignored.
 HOME_UI_MASKS = [
     (1240, 0, 360, 330),   # resource bars
@@ -81,3 +87,32 @@ HOME_UI_MASKS = [
     (0, 720, 640, 180),    # battle button and bottom-left bar
     (1150, 640, 450, 260), # builders and build button
 ]
+
+# ---- Builder Base ---------------------------------------------------------------
+# Its home screen shares the home village's layout (Battle, Build, resource bars),
+# with two resources instead of three.
+BB_GEM_PLUS = (1332, 166)          # green "+" of the gem bar: only here in the Builder Base
+# The boats are found by template (templates/travel/), since the camera may be panned.
+BB_BUILD_TABS = {"builders": (1277, 850), "lab": (1493, 850)}
+BB_ATTACK_TITLE = (640, 140, 360, 60)      # "Start Attack" popup title
+BB_FIND_NOW = (1188, 590)
+BB_ATTACK_CLOSE = (1360, 165)              # its red X
+BB_SEARCH_CANCEL = (800, 785)              # "Searching for opponents..." Cancel
+BB_STAR_BONUS = (500, 828, 600, 40)        # "Star Bonus available in: 8h 32m"
+BB_END_BATTLE = (115, 625)                 # "Surrender" / "End Battle"
+BB_REWARDS = (880, 520, 280, 130)          # results: gold reward, then trophies
+BB_CLOCK_BUTTONS = (440, 560, 720, 240)    # Clock Tower selected: Info / Upgrade / Free Boost / Boost
+BB_FREE_BOOST_TITLE = (560, 190, 480, 60)  # the "Free Boost!" dialog
+BB_FREE_BOOST_CONFIRM = (804, 605)
+# Deploy lines along the top-left edge of each stage's base, in the default battle zoom.
+# Battles are played fully zoomed out. The drop point is found from the red line
+# around each base (see builder_base.drop_point): walk out from the field's middle
+# toward a side, step past the line. Sides in the order tried; right first, which
+# is where this account's player attacks from.
+# The "Boost Army" / "Boost Heroes" buttons (y 600-655, x 225-745) spend potions:
+# drop points never land there.
+BB_FIELD_CENTER = (800, 410)
+BB_SIDES = [(1.0, 0.05), (-1.0, 0.05), (0.15, -1.0)]
+# Stage two (night) draws no red line; these are open ground on that smaller field.
+BB_FALLBACK_DROP = {1: [(1250, 430), (330, 430), (800, 110)], 2: [(1420, 420), (180, 420), (800, 80)]}
+BB_DAMAGE = (690, 355, 220, 80)            # results: "Total damage: 58%"

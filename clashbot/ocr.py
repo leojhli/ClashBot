@@ -30,7 +30,9 @@ def parse_fraction(text: str | None) -> tuple[int, int] | None:
 
 def parse_duration(text: str | None) -> int | None:
     """'3d 6h' -> seconds, '13H7M' -> seconds. None if no time is found."""
-    parts = _DURATION.findall(text or "")
+    # OCR often reads a lone "1" before a unit as I, l or | ("Id 12h" is "1d 12h").
+    text = re.sub(r"(?<![\w])[Il|](?=\s*[dhmDHM]\b)", "1", text or "")
+    parts = _DURATION.findall(text)
     if not parts:
         return None
     return sum(int(n) * _UNIT[u.lower()] for n, u in parts)

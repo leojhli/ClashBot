@@ -125,23 +125,27 @@ def _is_header(text: str) -> bool:
 
 
 def parse_build_menu(lines: list[Line], name_max_x: int = 1470) -> tuple[list[Busy], list[Option]]:
-    """Split Build-menu OCR lines into builders' current jobs and upgrade options.
+    """Split Build-menu OCR lines into current jobs and upgrade options.
 
-    Rows are a name on the left with a time (and, for options, a cost) on the
-    right. Everything above the first section header is a builder's current job.
+    Rows are a name on the left with a time (and, for options, a cost) stacked on
+    the right. The time can sit a few pixels above the name, so each right-hand
+    line goes to the last row whose name starts no more than 15px below it.
+    Everything above the first section header is a current job.
     """
-    rows: list[dict] = []
-    in_options = False
-    for ln in sorted(lines, key=lambda l: (l.y, l.x)):
-        if _is_header(ln.text):
-            in_options = True
+    lines = sorted(lines, key=lambda l: (l.y, l.x))
+    first_header = next((l.y for l in lines if _is_header(l.text)), 10**9)
+    names = [
+        l for l in lines
+        if not _is_header(l.text) and l.x < name_max_x and len(re.sub(r"[^A-Za-z]", "", l.text)) >= 3
+    ]
+    rows = [{"name": n.text, "tap": n.center, "y": n.y, "option": n.y > first_header} for n in names]
+    for ln in lines:
+        if ln in names or _is_header(ln.text):
             continue
-        if ln.x < name_max_x and len(re.sub(r"[^A-Za-z]", "", ln.text)) >= 3:
-            rows.append({"name": ln.text, "tap": ln.center, "y": ln.y, "option": in_options})
+        owners = [r for r in rows if r["y"] <= ln.y + 15]
+        if not owners or ln.y - owners[-1]["y"] > 45:
             continue
-        if not rows or ln.y - rows[-1]["y"] > 45:
-            continue
-        row = rows[-1]
+        row = owners[-1]
         is_number = re.fullmatch(r"[\d\s,.]+", ln.text.strip()) is not None
         secs = parse_duration(ln.text)
         if secs is not None and not is_number and "time" not in row:
@@ -187,6 +191,51 @@ def choose_upgrade(
         if o.cost is None or o.resource is None:
             continue
         if is_hero(o.name) and heroes_busy >= max_heroes_upgrading:
+            continue
+        if resources.get(o.resource, 0) >= o.cost:
+            return o
+    return None
+
+
+# ---- Builder Base ----------------------------------------------------------------------
+# Builder Base 2.0 guides (Clash Ninja, Blueprint CoC) agree: heroes and the army first,
+# because attacks are where the Builder Base's loot comes from; then the Star Lab,
+# Clock Tower (more boost time) and Gem Mine; then defenses; storages, collectors,
+# traps and walls last. The Builder Hall goes once the rest of its level is done.
+BB_PRIORITIES: list[tuple[str, int]] = [
+    ("battle machine", 100), ("battle copter", 99),
+    ("star laboratory", 96), ("builder barracks", 95), ("army camp", 94), ("reinforcement camp", 93),
+    ("clock tower", 90), ("gem mine", 89), ("healing hut", 85), ("o t t o", 84), ("otto", 84),
+    ("crusher", 70), ("roaster", 70), ("giant cannon", 69), ("mega tesla", 69), ("lava launcher", 68),
+    ("x bow", 68), ("air bombs", 66), ("multi mortar", 65), ("firecrackers", 65), ("guard post", 64),
+    ("hidden tesla", 62), ("archer tower", 60), ("double cannon", 58), ("cannon", 55),
+    ("gold storage", 40), ("elixir storage", 40), ("gold mine", 35), ("elixir collector", 35),
+    ("mega mine", 25), ("push trap", 25), ("spring trap", 25), ("mine", 25),
+    ("builder hall", 20), ("wall", 5),
+]
+BB_HEROES = ("battle machine", "battle copter")
+
+
+def bb_classify(name: str) -> str | None:
+    for kw, _ in BB_PRIORITIES:
+        if _matches(name, kw):
+            return kw
+    return None
+
+
+def bb_priority(name: str) -> int:
+    kw = bb_classify(name)
+    return dict(BB_PRIORITIES).get(kw, UNKNOWN_PRIORITY) if kw else UNKNOWN_PRIORITY
+
+
+def bb_choose_upgrade(options: list[Option], resources: dict[str, int], busy: list[Busy]) -> Option | None:
+    """Highest-priority affordable Builder Base upgrade; one hero at a time, so the
+    other one can still fight."""
+    hero_busy = any(bb_classify(b.name) in BB_HEROES for b in busy)
+    for o in sorted(options, key=lambda o: bb_priority(o.name), reverse=True):
+        if o.cost is None or o.resource is None:
+            continue
+        if hero_busy and bb_classify(o.name) in BB_HEROES:
             continue
         if resources.get(o.resource, 0) >= o.cost:
             return o

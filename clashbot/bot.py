@@ -15,18 +15,21 @@ One cycle:
 from __future__ import annotations
 
 import json
+import re
 import logging
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 from . import ui
 from .adb import ADB
+from .builder_base import BuilderBase
 from .attack import Card, classify_cards, edge_points, find_cards, parse_count, path_points
-from .ocr import TextReader, bar_fill, parse_duration
-from .screens import Screen, identify
+from .ocr import TextReader, bar_fill, parse_duration, parse_int
+from .screens import Screen, identify, in_builder_base
 from .strategy import (
     Busy,
     choose_equipment,
@@ -71,6 +74,7 @@ class Bot:
         self.debug_dir = Path(cfg.get("debug_dir", "debug"))
         self.state_path = Path(cfg.get("state_path", "data/state.json"))
         self.state = self._load_state()
+        self.bb = BuilderBase(self)
 
     # ---- basics ------------------------------------------------------------------
     def _load_state(self) -> dict:
@@ -122,8 +126,25 @@ class Bot:
         dev = self.cfg.get("touch_device", "/dev/input/event0")
         self.adb.pinch_in(dev)
         self.wait(1)
+        self.center_village(ui.VILLAGE_CENTER_OUT)
         self.adb.pinch(150, 450, dev)
         self.wait(1.5)
+        self.center_village(ui.VILLAGE_CENTER, tol=30)
+
+    def center_village(self, target: tuple[int, int], tries: int = 3, tol: int = 15) -> None:
+        """Zooming keeps whatever is under the screen centre, so a camera moved by the
+        Build menu stays off-centre. Fully zoomed out, drag the base (found by its
+        orange walls) to the spot that puts it in the middle after zooming in."""
+        for _ in range(tries):
+            c = wall_centroid(self.screen())
+            if c is None:
+                return
+            dx, dy = target[0] - c[0], target[1] - c[1]
+            if abs(dx) < tol and abs(dy) < tol:
+                return
+            # A slow drag, so the map doesn't keep sliding after the finger lifts.
+            self.adb.swipe(800 - dx // 2, 450 - dy // 2, 800 + dx // 2, 450 + dy // 2, 1200)
+            self.wait(1)
 
     # ---- getting home --------------------------------------------------------------
     def go_home(self, attempts: int = 6) -> bool:
@@ -146,8 +167,12 @@ class Bot:
             elif s is Screen.BATTLE_MENU:
                 self.adb.back()
                 self.wait()
+            elif s is Screen.BB_BATTLE_MENU:
+                self.tap(ui.BB_ATTACK_CLOSE)
             elif s in (Screen.SCOUT, Screen.BATTLE):
-                self.tap(ui.END_BATTLE)
+                # "End Battle" sits lower in the home village than "Surrender" in the Builder Base.
+                if not self._tap_text(("end battle", "surrender"), (0, 580, 300, 110)):
+                    self.tap(ui.END_BATTLE)
                 self._tap_text(("okay", "surrender", "return home"))
             else:
                 if not self._tap_text(("return home", "okay", "close", "reload", "try again")):
@@ -210,26 +235,31 @@ class Bot:
             "dark": self.reader.read_int(img, ui.DARK) or 0,
         }
         fill = {k: bar_fill(img, k, y, ui.BAR_X[k]) for k, y in ui.BAR_ROWS.items()}
+        # The dark elixir bar's filled and empty parts are nearly the same colour, so
+        # where a capacity is configured, amount / capacity is used instead.
+        for k, cap in (self.cfg.get("storage_capacity") or {}).items():
+            if cap and k in resources:
+                fill[k] = round(min(1.0, resources[k] / cap), 3)
         frac = self.reader.read_fraction(img, ui.BUILDERS)
         return HomeStatus(resources, fill, frac[0] if frac else None, frac[1] if frac else None)
 
     # ---- upgrades -----------------------------------------------------------------------
-    def open_build_tab(self, tab: str = "builders"):
+    def open_build_tab(self, tab: str = "builders", tabs: dict | None = None):
         """Open the Build menu on one of its tabs; returns the screenshot or None."""
         self.tap(ui.BUILD_BUTTON, wait=2)
         if tab != "builders":
             if self.where() is not Screen.BUILD_MENU:
                 log.warning("build menu did not open")
                 return None
-            self.tap(ui.BUILD_TABS[tab], wait=2)
+            self.tap((tabs or ui.BUILD_TABS)[tab], wait=2)
         img = self.screen()
         if self.where(img) is not Screen.BUILD_MENU:
             log.warning("build menu (%s tab) did not open", tab)
             return None
         return img
 
-    def read_build_menu(self, tab: str = "builders"):
-        img = self.open_build_tab(tab)
+    def read_build_menu(self, tab: str = "builders", tabs: dict | None = None):
+        img = self.open_build_tab(tab, tabs)
         if img is None:
             return None, [], []
         busy, options = parse_build_menu(self.reader.lines(img, ui.BUILD_PANEL))
@@ -286,16 +316,25 @@ class Bot:
             log.warning("popup is for %r, not %r; skipping", title, option.name)
             self.tap(ui.UPGRADE_CLOSE)
             return False
-        cost = self.reader.read_int(img, ui.UPGRADE_COST)
-        if cost is not None and option.resource and cost > resources.get(option.resource, 0):
+        # The Confirm button is the one showing the cost. Its place differs between
+        # popups (home village, lab, Builder Base); the button beside it that spends
+        # a magic hammer shows no number, so it is never picked.
+        button = self.confirm_button(img, option.cost)
+        if button is None:
+            log.warning("no Confirm button showing the cost of %s; skipping", option.name)
+            self.dump("no_confirm_button", img)
+            self.go_home()
+            return False
+        cost = parse_int(button.text)
+        if option.resource and cost > resources.get(option.resource, 0):
             log.warning("popup cost %s is more than we have; skipping", cost)
-            self.tap(ui.UPGRADE_CLOSE)
+            self.go_home()
             return False
         if self.dry_run:
             log.info("[dry run] would confirm: %s", title)
             self.tap(ui.UPGRADE_CLOSE)
             return False
-        self.tap(ui.UPGRADE_CONFIRM, wait=2)
+        self.tap(button.center, wait=2)
         after = self.where()
         if after in (Screen.UPGRADE_POPUP, Screen.UNKNOWN):
             # Something else popped up (e.g. an offer to finish a builder with gems). Never accept it.
@@ -391,6 +430,20 @@ class Bot:
             return False
         log.info("upgraded equipment: %s", title)
         return True
+
+    def confirm_button(self, img, expected: int | None):
+        """The text line in the popup's bottom row that is the expected cost (or, if
+        that wasn't read, the largest number there)."""
+        nums = [(parse_int(l.text), l) for l in self.reader.lines(img, ui.POPUP_BUTTON_ROW)
+                if re.fullmatch(r"[\d\s,.]+", l.text.strip())]
+        nums = [(v, l) for v, l in nums if v and v >= 100]
+        if not nums:
+            return None
+        if expected:
+            exact = [l for v, l in nums if v == expected]
+            if exact:
+                return exact[0]
+        return max(nums, key=lambda t: t[0])[1]
 
     def _remember_builders(self, busy: list[Busy]) -> None:
         times = [b.seconds_left for b in busy if b.seconds_left]
@@ -530,6 +583,8 @@ class Bot:
         """One full pass. Returns (seconds to sleep, why)."""
         if not self.go_home():
             return 60, "could not reach the home screen"
+        if in_builder_base(self.screen()) and not self.bb.travel_home():
+            return 300, "stuck in the Builder Base"
         self.zoom_home()
         img = self.screen()
         status = self.home_status(img)
@@ -543,6 +598,10 @@ class Bot:
             status = self.home_status(self.screen())
         self.lab_pass(status)
         self.equipment_pass()
+        if self.bb.due():
+            self.bb.visit()
+            self.go_home()
+            self.zoom_home()
         status = self.home_status(self.screen())
 
         ready, star = self.open_army()
@@ -556,6 +615,8 @@ class Bot:
         candidates = [(army_every, "next army check")]
         if self.state.get("next_builder_free"):
             candidates.append((self.state["next_builder_free"] - now + 30, "next builder frees up"))
+        if self.cfg.get("builder_base", True) and self.state.get("bb_next_at"):
+            candidates.append((self.state["bb_next_at"] - now, "Builder Base visit"))
         if self.state.get("lab_free_at"):
             candidates.append((self.state["lab_free_at"] - now + 30, "lab frees up"))
         if star and star > 0:
@@ -583,6 +644,19 @@ class Bot:
                 break
             log.info("sleeping %s (%s)", _fmt(int(secs)), why)
             time.sleep(secs)
+
+
+def wall_centroid(img) -> tuple[int, int] | None:
+    """Middle of the home village's orange walls (median, so stray orange elsewhere
+    barely moves it)."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    m = (hsv[:, :, 0] >= 10) & (hsv[:, :, 0] <= 28) & (hsv[:, :, 1] > 150) & (hsv[:, :, 2] > 170)
+    for x, y, w, h in ui.HOME_UI_MASKS:
+        m[y : y + h, x : x + w] = False
+    ys, xs = m.nonzero()
+    if len(xs) < 500:
+        return None
+    return int(np.median(xs)), int(np.median(ys))
 
 
 def _fmt(seconds: int | float | None) -> str:

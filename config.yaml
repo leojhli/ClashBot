@@ -24,8 +24,18 @@ lab_focus: [dragon, yeti, rage spell, freeze spell, balloon, lightning spell]
 equipment_focus: [giant gauntlet, frozen arrow, dark crown]
 equipment_check_hours: 6         # ore only comes from battles and events, so check now and then
 
+# ---- Builder Base --------------------------------------------------------------------
+builder_base: true               # visit by boat: collect, free Clock Tower boost, upgrade, research, attack
+bb_check_minutes: 180            # visit at least this often (sooner when a BB builder or the Star Lab frees up)
+bb_attacks_per_visit: 3          # battles per visit while they pay loot and storages have room
+bb_no_loot_hours: 6              # after a battle that pays nothing, skip BB attacks this long
+bb_lab_focus: [night witch, battle machine, baby dragon, beta minion]   # your BB army, researched first
+bb_templates: templates/bb
+
 # ---- farming ---------------------------------------------------------------------
 storage_full_at: 0.95            # a storage this full counts as full; its loot is ignored
+storage_capacity:                # total capacity, where the bar's colour can't be read reliably
+  dark: 240000
 min_loot: 1500000                # usable loot (gold + elixir + dark x dark_weight) needed to attack
 dark_weight: 60                  # 1 dark elixir is worth this much gold/elixir when scoring a base
 max_nexts: 40                    # searches before giving up (each costs gold)
